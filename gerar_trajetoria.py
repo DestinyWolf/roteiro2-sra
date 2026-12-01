@@ -1179,7 +1179,7 @@ def main():
 
             # 3. Envia lista de waypoints com theta = 0.0 via <W,n,x0,y0,0.0,...>
             pts_envio = [(float(wp[0]), float(wp[1]), 0.0) for wp in waypoints_cmd]
-            resp_wp = set_waypoints(ser, pts_envio)
+            resp_wp = None
             if resp_wp is None or not resp_wp.startswith("<OK"):
                 # Fallback: adiciona um por um via <A,x,y,0.0>
                 ps.send_v(ser, 0.0, 0.0)
@@ -1193,18 +1193,18 @@ def main():
                 print(f"[INFO] Lista enviada via <W>: {resp_wp}")
 
             # 4. Inicia a navegacao (<R>) e monitora telemetria interna (<T>)
-            ok_st, resp_st, msg_st = start(ser, wait_auto_eq=True)
-            print(f"[INFO] Início da navegação: {resp_st} ({msg_st})")
-            if ok_st and not args.sem_telemetria:
-                print("[INFO] Monitorando odometria interna via <T> até concluir (Ctrl+C para parar)...")
-                try:
-                    done, last_t = wait_until_done_telemetry(ser)
-                    if done and last_t is not None:
-                        print(f"[OK] Robô concluiu navegação! Pose final pela odometria interna: "
-                              f"({last_t['x']:.3f}m, {last_t['y']:.3f}m, {last_t['th_deg']:.1f}°)")
-                except KeyboardInterrupt:
-                    print("\n[AVISO] Monitoramento interrompido pelo usuário. Enviando <C> (stop)...")
-                    stop(ser)
+            #ok_st, resp_st, msg_st = start(ser, wait_auto_eq=True)
+            print(f"[INFO] Início da navegação: ")
+            # if ok_st and not args.sem_telemetria:
+            #     print("[INFO] Monitorando odometria interna via <T> até concluir (Ctrl+C para parar)...")
+            #     try:
+            #         done, last_t = wait_until_done_telemetry(ser)
+            #         if done and last_t is not None:
+            #             print(f"[OK] Robô concluiu navegação! Pose final pela odometria interna: "
+            #                   f"({last_t['x']:.3f}m, {last_t['y']:.3f}m, {last_t['th_deg']:.1f}°)")
+            #     except KeyboardInterrupt:
+            #         print("\n[AVISO] Monitoramento interrompido pelo usuário. Enviando <C> (stop)...")
+            #         stop(ser)
         finally:
             ps.close(ser, running, t)
 
