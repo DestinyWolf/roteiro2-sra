@@ -1,0 +1,73 @@
+{
+    "inicio_xy_m": [
+        1.8315,
+        0.6208
+    ],
+    "objetivo_xy_m": [
+        0.7,
+        0.6
+    ],
+    "theta_inicial_robo_rad": -3.0583,
+    "theta_inicial_robo_graus": -175.23,
+    "metodo": "grid",
+    "passo_grid_m": 0.02,
+    "d0_brushfire_m": 0.15,
+    "peso_rep_brushfire": 5.0,
+    "sucesso": true,
+    "num_pontos": 5,
+    "num_waypoints": 4,
+    "max_waypoints": 15,
+    "raio_robo_m": 0.07,
+    "margem_seguranca_m": 0.04,
+    "raio_inflado_m": 0.11,
+    "fator_odometria": 1.0,
+    "trajetoria_xy_m": [
+        [
+            1.8315,
+            0.6208
+        ],
+        [
+            1.48,
+            0.98
+        ],
+        [
+            1.22,
+            1.0
+        ],
+        [
+            1.08,
+            0.98
+        ],
+        [
+            0.7,
+            0.6
+        ]
+    ],
+    "trajetoria_xytheta": [
+        [
+            1.8315,
+            0.6208,
+            0.0
+        ],
+        [
+            1.48,
+            0.98,
+            0.0
+        ],
+        [
+            1.22,
+            1.0,
+            0.0
+        ],
+        [
+            1.08,
+            0.98,
+            0.0
+        ],
+        [
+            0.7,
+            0.6,
+            0.0
+        ]
+    ]
+}

@@ -133,7 +133,7 @@ def send(ser, cmd):
     ser.flush()
 
 
-def recv_body(rx_q, timeout=DEFAULT_TMO):
+def recv_body(rx_q, timeout=DEFAULT_TMO, ignore_odom=False):
     deadline = time.monotonic() + timeout
     while True:
         remaining = deadline - time.monotonic()
@@ -147,14 +147,16 @@ def recv_body(rx_q, timeout=DEFAULT_TMO):
         if not m:
             continue
         body = m.group(1)
+        if ignore_odom and body.startswith("O,"):
+            continue
         if body == "ERR":
             return "<ERR>"
         return body
 
 
-def cmd_and_wait(ser, rx_q, cmd, timeout=DEFAULT_TMO):
+def cmd_and_wait(ser, rx_q, cmd, timeout=DEFAULT_TMO, ignore_odom=False):
     send(ser, cmd)
-    body = recv_body(rx_q, timeout)
+    body = recv_body(rx_q, timeout, ignore_odom=ignore_odom)
     return None if body is None else f"<{body}>"
 
 
@@ -171,11 +173,11 @@ def send_v(ser, v_lin, v_ang):
 
 
 def stop(ser, rx_q):
-    return cmd_and_wait(ser, rx_q, "P")
+    return cmd_and_wait(ser, rx_q, "P", ignore_odom=True)
 
 
 def set_pose(ser, rx_q, x, y, th):
-    return cmd_and_wait(ser, rx_q, f"Z,{x:.4f},{y:.4f},{th:.2f}")
+    return cmd_and_wait(ser, rx_q, f"Z,{x:.4f},{y:.4f},{th:.2f}", ignore_odom=True)
 
 
 def drain_odom(rx_q):
@@ -232,7 +234,7 @@ def get_telemetry(ser, rx_q, timeout=DEFAULT_TMO):
 
 
 def get_stats(ser, rx_q, timeout=DEFAULT_TMO):
-    resp = cmd_and_wait(ser, rx_q, "E", timeout)
+    resp = cmd_and_wait(ser, rx_q, "E", timeout, ignore_odom=True)
     if not resp or not resp.startswith("<E,"):
         return None
     parts = resp[3:-1].split(",")
@@ -295,17 +297,20 @@ class PositionController:
     def __init__(self, cfg: HLCConfig):
         self.cfg = cfg
         self.em_giro = False
+        self.em_fase2 = False
         self.wp = None
 
     def set_target(self, wp):
-        """Aceita None (sem alvo) ou tupla (x, y, th_deg)."""
+        """Aceita None (sem alvo) ou tupla (x, y, th_deg), com th_deg opcional (None pula Fase 2)."""
         if wp is None:
             self.wp = None
             self.em_giro = False
+            self.em_fase2 = False
         else:
             x, y, th_deg = wp
             self.wp = (x, y, th_deg)
             self.em_giro = False
+            self.em_fase2 = False
 
     def step(self, odom: Odom):
         cfg = self.cfg
@@ -319,8 +324,12 @@ class PositionController:
         dy = wy - odom.y
         dl = math.hypot(dx, dy)
 
+        # Histerese entre Fase 1 e Fase 2 para evitar oscilação ao girar parado
+        if self.em_fase2 and dl > 2.5 * cfg.eps_pos:
+            self.em_fase2 = False
+
         # Fase 1 — longe do waypoint
-        if dl >= cfg.eps_pos:
+        if (not self.em_fase2) and dl >= cfg.eps_pos:
             th_d = math.atan2(dy, dx)
             dth = wrap_pi(th_d - th)
 
@@ -341,7 +350,12 @@ class PositionController:
             w = max(min(w, cfg.w_max), -cfg.w_max)
             return v, w, False
 
-        # Fase 2 — alinhar orientação final
+        self.em_fase2 = True
+
+        # Fase 2 — alinhar orientação final (somente se wth_deg foi especificado)
+        if wth_deg is None:
+            return 0.0, 0.0, True
+
         dth_f = wrap_pi(math.radians(wth_deg) - th)
         if abs(dth_f) > math.radians(cfg.eps_th_deg):
             w = cfg.k_ang_final * dth_f
@@ -349,6 +363,10 @@ class PositionController:
             return 0.0, w, False
 
         return 0.0, 0.0, True
+
+
+def _fmt_wp_th(th_deg):
+    return "livre" if th_deg is None else f"{th_deg:.1f}°"
 
 
 class RobotRunner:
@@ -406,7 +424,7 @@ class RobotRunner:
                 self.current = self.queue.popleft()
                 self.ctrl.set_target(self.current)
                 print(f"[HLC] -> waypoint ({self.current[0]:.3f}, "
-                      f"{self.current[1]:.3f}, {self.current[2]:.1f}°)")
+                      f"{self.current[1]:.3f}, {_fmt_wp_th(self.current[2])})")
             else:
                 send_v(self.ser, 0.0, 0.0)
                 return odom
@@ -418,7 +436,7 @@ class RobotRunner:
 
         if done:
             print(f"[HLC] waypoint atingido: ({self.current[0]:.3f}, "
-                  f"{self.current[1]:.3f}, {self.current[2]:.1f}°)")
+                  f"{self.current[1]:.3f}, {_fmt_wp_th(self.current[2])})")
             send_v(self.ser, 0.0, 0.0)          # para ANTES de limpar
             self.current = None
             self.ctrl.set_target(None)
@@ -434,13 +452,16 @@ class RobotRunner:
         self.running = True
         t0 = time.time()
         next_tick = time.perf_counter()
-        started = False                     # só True após processar 1º wp
+        started = bool(self.queue or self.current is not None)
         try:
             while self.running and (time.time() - t0) < timeout_s:
                 now = time.perf_counter()
                 if now < next_tick:
                     time.sleep(next_tick - now)
                 next_tick += self.cfg.loop_dt
+
+                if self.queue or self.current is not None:
+                    started = True
 
                 self.run_once()
                 if self.current is not None:
@@ -466,7 +487,7 @@ def run_mission(ser, rx_q, pts, poll_s=0.5, timeout_s=120.0):
 
     print(f"[2/3] Enfileirando {len(pts)} waypoint(s)...")
     for i, (x, y, th) in enumerate(pts):
-        print(f"      [{i}] ({x:.3f}, {y:.3f}, {th:.1f}°)")
+        print(f"      [{i}] ({x:.3f}, {y:.3f}, {_fmt_wp_th(th)})")
 
     print(f"[3/3] Iniciando controle a 100 Hz (timeout {timeout_s:.0f}s)...")
     runner = RobotRunner(ser, rx_q)
@@ -475,10 +496,10 @@ def run_mission(ser, rx_q, pts, poll_s=0.5, timeout_s=120.0):
     return ok, ("missão concluída" if ok else "timeout/interrompida")
 
 
-def go(ser, rx_q, active_runner, x, y, th):
+def go(ser, rx_q, active_runner, x, y, th=None):
     runner = RobotRunner(ser, rx_q=rx_q)
     active_runner['r'] = runner
-    runner.enqueue([x, y, th])
+    runner.enqueue([(x, y, th)])
     result = False
     try:
         result = runner.run_loop(timeout_s=60.0)

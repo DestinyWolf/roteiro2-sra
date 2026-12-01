@@ -1,0 +1,70 @@
+{
+  "modo": "validar-ekf",
+  "pose_inicial": [
+    1.92,
+    0.48,
+    -155.0
+  ],
+  "pose_ekf_final": [
+    1.4986,
+    0.7439,
+    -128.5174
+  ],
+  "pose_odo_pura_final": [
+    1.92,
+    0.48,
+    -155.0
+  ],
+  "sigma_final": [
+    0.00474,
+    0.00474,
+    1.26479
+  ],
+  "estatisticas_ekf": {
+    "n_predicoes": 0,
+    "n_correcoes": 21,
+    "n_dropouts": 1,
+    "n_outliers_rejeitados": 3,
+    "n_sequestros_recuperados": 1,
+    "n_saltos_odom_descartados": 0
+  },
+  "planejamento": {},
+  "waypoints": [],
+  "resultado": {
+    "passos": 25,
+    "duracao_s": 0.001,
+    "sigma_inicial": [
+      0.15,
+      0.15,
+      20.0
+    ],
+    "sigma_final": [
+      0.00474,
+      0.00474,
+      1.26479
+    ],
+    "convergiu": true,
+    "n_correcoes": 21,
+    "n_dropouts": 1,
+    "n_outliers": 3,
+    "n_sequestros_recuperados": 1,
+    "pose_ekf_final": [
+      1.4986,
+      0.7439,
+      -128.5174
+    ]
+  },
+  "metricas_comparativas": {
+    "n_medicoes_validas": 21,
+    "rmse_pos_odo_cm": 36.445,
+    "rmse_pos_ekf_cm": 1.635,
+    "erro_medio_pos_odo_cm": 32.494,
+    "erro_medio_pos_ekf_cm": 1.43,
+    "erro_final_pos_odo_cm": 49.606,
+    "erro_final_pos_ekf_cm": 1.161,
+    "rmse_th_odo_deg": 23.479,
+    "rmse_th_ekf_deg": 2.207,
+    "erro_final_th_odo_deg": 22.898,
+    "erro_final_th_ekf_deg": 3.584
+  }
+}

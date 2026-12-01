@@ -28,8 +28,25 @@ def ekf_pred(mu, sigma, delta_s, delta_theta, R):
     ])
 
     sigma_bar = G @ sigma @ G.T + R
+    sigma_bar = 0.5 * (sigma_bar + sigma_bar.T)
 
     return mu_bar, sigma_bar
+
+
+def distancia_mahalanobis(mu_bar, sigma_bar, x_cam, y_cam, theta_cam_graus, Q):
+    """Calcula a distância de Mahalanobis entre a medição da câmera e a predição.
+
+    Retorna (d_mahal, inovacao, S).
+    """
+    theta_cam = norm_angle(np.deg2rad(theta_cam_graus))
+    z = np.array([x_cam, y_cam, theta_cam], dtype=float)
+    inovacao = z - np.asarray(mu_bar, dtype=float)
+    inovacao[2] = norm_angle(inovacao[2])
+
+    S = np.asarray(sigma_bar, dtype=float) + np.asarray(Q, dtype=float)
+    S = 0.5 * (S + S.T)
+    d2 = float(inovacao.T @ np.linalg.solve(S, inovacao))
+    return float(np.sqrt(max(d2, 0.0))), inovacao, S
 
 
 # ==============================================================================
@@ -39,7 +56,7 @@ def ekf_corr(mu_bar, sigma_bar, x_cam, y_cam, theta_cam_graus, Q):
     I = np.identity(3)
 
     theta_cam = norm_angle(np.deg2rad(theta_cam_graus))
-    z = np.array([x_cam, y_cam, theta_cam])
+    z = np.array([x_cam, y_cam, theta_cam], dtype=float)
 
     H = I  # a câmera mede o estado diretamente
 
@@ -48,7 +65,7 @@ def ekf_corr(mu_bar, sigma_bar, x_cam, y_cam, theta_cam_graus, Q):
     inovacao[2] = norm_angle(inovacao[2])  # menor diferença angular
 
     S = H @ sigma_bar @ H.T + Q
-    K = sigma_bar @ H.T @ np.linalg.inv(S)
+    K = np.linalg.solve(S.T, (sigma_bar @ H.T).T).T
 
     mu = mu_bar + K @ inovacao
     mu[2] = norm_angle(mu[2])
@@ -56,6 +73,7 @@ def ekf_corr(mu_bar, sigma_bar, x_cam, y_cam, theta_cam_graus, Q):
     # Forma de Joseph: mantém sigma simétrica e positiva definida
     A = I - K @ H
     sigma = A @ sigma_bar @ A.T + K @ Q @ K.T
+    sigma = 0.5 * (sigma + sigma.T)
 
     return mu, sigma
 
@@ -71,8 +89,5 @@ def ekf_step(mu, sigma, delta_s, delta_theta, x_cam, y_cam, theta_cam_graus, map
         mu, sigma = ekf_corr(mu_bar, sigma_bar, x_cam, y_cam, theta_cam_graus, Q)
     else:
         mu, sigma = mu_bar, sigma_bar
-
-    return mu, sigma
-
 
     return mu, sigma

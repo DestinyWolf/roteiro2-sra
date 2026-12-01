@@ -1,0 +1,105 @@
+{
+  "modo": "waypoint-unico",
+  "pose_inicial": [
+    1.8315,
+    0.6208,
+    -175.23
+  ],
+  "pose_ekf_final": [
+    1.7932,
+    0.9686,
+    94.9937
+  ],
+  "pose_odo_pura_final": [
+    1.7834,
+    1.0314,
+    104.15
+  ],
+  "sigma_final": [
+    0.0126,
+    0.01253,
+    3.46799
+  ],
+  "estatisticas_ekf": {
+    "n_predicoes": 151,
+    "n_correcoes": 2,
+    "n_dropouts": 0,
+    "n_outliers_rejeitados": 0,
+    "n_sequestros_recuperados": 0,
+    "n_saltos_odom_descartados": 0
+  },
+  "planejamento": {},
+  "waypoints": [
+    [
+      1.8,
+      0.98,
+      null
+    ]
+  ],
+  "resultado": {
+    "alvo": [
+      1.8,
+      0.98,
+      null
+    ],
+    "chegou_controlador_aberto": true,
+    "duracao_aberto_s": 0.047,
+    "pose_odometria_pura": [
+      1.7983,
+      0.9708,
+      87.47
+    ],
+    "pose_ekf_antes_cam": [
+      1.7983,
+      0.9708,
+      87.47
+    ],
+    "pose_camera": [
+      1.8148,
+      0.9062,
+      85.5705
+    ],
+    "pose_ekf_apos_cam": [
+      1.8144,
+      0.9095,
+      85.6617
+    ],
+    "evento_camera": "corr",
+    "d_mahal": 0.994,
+    "erro_estimacao_pos_odo_cm": 6.669,
+    "erro_estimacao_th_odo_deg": 1.899,
+    "erro_estimacao_pos_ekf_cm": 0.333,
+    "erro_estimacao_th_ekf_deg": 0.091,
+    "erro_fisico_alvo_antes_correcao_cm": 7.528,
+    "correcao_fisica": {
+      "tentativas_extras": 1,
+      "pose_ekf_final": [
+        1.7932,
+        0.9686,
+        94.9937
+      ],
+      "pose_camera_final": [
+        1.7867,
+        0.9672,
+        92.254
+      ],
+      "erro_fisico_alvo_final_cm": 1.845,
+      "dist_ekf_alvo_final_cm": 1.325,
+      "dentro_tolerancia": true
+    },
+    "duracao_total_s": 0.072
+  },
+  "metricas_comparativas": {
+    "n_medicoes_validas": 2,
+    "rmse_pos_odo_cm": 6.546,
+    "rmse_pos_ekf_cm": 0.527,
+    "erro_medio_pos_odo_cm": 6.545,
+    "erro_medio_pos_ekf_cm": 0.5,
+    "erro_final_pos_odo_cm": 6.421,
+    "erro_final_pos_ekf_cm": 0.666,
+    "rmse_th_odo_deg": 8.518,
+    "rmse_th_ekf_deg": 1.939,
+    "erro_final_th_odo_deg": 11.896,
+    "erro_final_th_ekf_deg": 2.74
+  }
+}

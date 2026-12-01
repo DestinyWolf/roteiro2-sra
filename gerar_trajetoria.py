@@ -1119,7 +1119,8 @@ def main():
         except Exception as e:
             print(f"[AVISO] matplotlib indisponivel e falha no OpenCV ({e}); figura nao gerada")
 
-    # Envio para o robo usando exclusivamente a odometria interna (protocolo demo.py)
+    # Envio para o robo via protocolo RF (pose_estimation.py)
+    ser = None
     if not args.only_gen_path:
         try:
             active_runner = {"r": None}
@@ -1165,7 +1166,7 @@ def main():
                 waypoints_cmd[:, 1] = y_max - waypoints_cmd[:, 1]
                 print("[INFO] Eixo Y e sinal de theta invertidos para o referencial do robo.")
             else:
-                ry_cmd = ry
+                ry_cmd = ry 
                 theta_cmd_deg = float(theta_inicial_deg)
 
             print(f"[OK] Enviando pose inicial e {len(waypoints_cmd)} waypoints "
@@ -1173,23 +1174,25 @@ def main():
 
             
 
-            # 2. Define pose inicial completa (x, y, theta_inicial em graus) via <O,x,y,th>
-            resp_pose = ps.set_pose(ser, rx, ry_cmd, theta_cmd_deg)
+            # 2. Define pose inicial completa (x, y, theta_inicial em graus) via <Z,x,y,th>
+            resp_pose = ps.set_pose(ser, rx_q, rx, ry_cmd, theta_cmd_deg)
             print(f"[INFO] Pose inicial definida {resp_pose}")
 
-            # 3. Envia lista de waypoints com theta = 0.0 via <W,n,x0,y0,0.0,...>
-            pts_envio = [(float(wp[0]), float(wp[1]), 0.0) for wp in waypoints_cmd]
+            # 3. Envia lista de waypoints (th=None nos intermediários para não girar para 0° à toa)
+            pts_envio = [(float(wp[0]), float(wp[1]), None) for wp in waypoints_cmd]
             resp_wp = None
             if resp_wp is None or not resp_wp.startswith("<OK"):
-                # Fallback: adiciona um por um via <A,x,y,0.0>
+                # Envia um por um via controlador de alto nível
                 ps.send_v(ser, 0.0, 0.0)
-                resp_pose = ps.set_pose(ser, rx, ry_cmd, theta_cmd_deg)
+                resp_pose = ps.set_pose(ser, rx_q, rx, ry_cmd, theta_cmd_deg)
                 for i, (wx, wy, wth) in enumerate(pts_envio, 1):
                     resp_go = ps.go(ser, rx_q, active_runner, wx, wy, wth)
-                    print(f"  [WP {i:2d}/{len(pts_envio)}] ({wx:.3f}, {wy:.3f}, {wth:.1f}) -> {r_add}")
+                    th_str = "livre" if wth is None else f"{wth:.1f}"
+                    print(f"  [WP {i:2d}/{len(pts_envio)}] ({wx:.3f}, {wy:.3f}, {th_str}) -> {resp_go}")
             else:
                 for i, (wx, wy, wth) in enumerate(pts_envio, 1):
-                    print(f"  [WP {i:2d}/{len(pts_envio)}] ({wx:.3f}, {wy:.3f}, {wth:.1f})")
+                    th_str = "livre" if wth is None else f"{wth:.1f}"
+                    print(f"  [WP {i:2d}/{len(pts_envio)}] ({wx:.3f}, {wy:.3f}, {th_str})")
                 print(f"[INFO] Lista enviada via <W>: {resp_wp}")
 
             # 4. Inicia a navegacao (<R>) e monitora telemetria interna (<T>)
