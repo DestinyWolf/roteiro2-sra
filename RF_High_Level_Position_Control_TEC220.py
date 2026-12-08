@@ -39,8 +39,8 @@ import serial.tools.list_ports
 
 
 # ---- Defaults (adapte ao seu adaptador RF) ------------------------------
-DEFAULT_PORT = os.environ.get("RF_PORT", "COM14")
-DEFAULT_BAUD = int(os.environ.get("RF_BAUD", "57600"))
+DEFAULT_PORT = os.environ.get("RF_PORT", "/dev/ttyUSB0")
+DEFAULT_BAUD = int(os.environ.get("RF_BAUD", "115200"))
 DEFAULT_TMO  = float(os.environ.get("RF_TIMEOUT", "2.0"))
 # -------------------------------------------------------------------------
 

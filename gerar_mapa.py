@@ -95,14 +95,22 @@ class ConfigMapa:
     epsilon_poligono: float = 0.025    # Fator de simplificação dos vértices (0.015 a 0.04)
     inverter_binarizacao: bool = False # True = objetos escuros em mesa clara | False = objetos claros em mesa escura
 
-    # Parâmetros para a detecção do robô (Vermelho / Laranja em HSV)
+    # Parâmetros para a detecção do robô:
+    # Marcador VERMELHO (direita) + Marcador AMARELO (esquerda) com a roda castor à frente
     hsv_h_min1: int = 0
-    hsv_h_max1: int = 24
+    hsv_h_max1: int = 14               # Reduzido de 24 -> 14 para não invadir o amarelo
     hsv_h_min2: int = 165
     hsv_h_max2: int = 179
-    hsv_s_min: int = 110
-    hsv_v_min: int = 80
-    area_min_robo_m2: float = 0.0004   # Área mínima do marcador (ex: 2cm x 2cm = 0.0004 m²)
+    hsv_s_min: int = 90
+    hsv_v_min: int = 65
+    # Marcador AMARELO (lado esquerdo do robô quando a roda castor aponta para frente)
+    hsv_amarelo_h_min: int = 18
+    hsv_amarelo_h_max: int = 46
+    hsv_amarelo_s_min: int = 70
+    hsv_amarelo_v_min: int = 70
+    dist_min_amarelo_vermelho_m: float = 0.025  # Distância mínima entre círculos amarelo e vermelho (real ~7.1 cm)
+    dist_max_amarelo_vermelho_m: float = 0.18   # Distância máxima entre círculos amarelo e vermelho
+    area_min_robo_m2: float = 0.0003   # Área mínima do marcador (ex: ~1.7cm x 1.7cm)
     margem_exclusao_robo: float = 0.18 # Raio extra (em metros) para apagar o robô da máscara de obstáculos
 
     # Orientação do robô: o marcador vermelho fica na parte traseira/centro;
@@ -111,7 +119,7 @@ class ConfigMapa:
     raio_busca_robo_m: float = 0.25    # Distância máxima do marcador em que se procura o corpo/castor do robô
     limiar_corpo_robo_v: int = 90      # V (HSV) abaixo disso = parte escura do robô (rodas, chassi, hastes, castor)
     offset_theta_robo_graus: float = 0.0  # Correção angular adicional (caso haja algum desalinhamento mecânico)
-    offset_centro_robo_m: float = 0.075   # Distância (m) do marcador vermelho traseiro até o centro do eixo das rodas motrizes
+    offset_centro_robo_m: float = 0.0     # Círculo vermelho já está no centro do robô (0.0 m)
 
     # --- Calibração métrica (tabuleiro) + mesa delimitada por fita preta ---
     # Preenchidos automaticamente ao carregar o arquivo de calibração (não edite à mão)
@@ -769,6 +777,102 @@ def estimar_theta_robo(
     return theta, castor_px, mascara_corpo
 
 
+def estimar_theta_marcadores_amarelo_vermelho(
+    imagem_hsv: np.ndarray,
+    centro_vermelho_px: Tuple[float, float],
+    cfg: ConfigMapa,
+    mascara_mesa: Optional[np.ndarray] = None,
+) -> Tuple[Optional[float], Optional[Tuple[float, float]], Optional[float]]:
+    """
+    Estima a orientação do robô comparando o círculo AMARELO (esquerda) e o
+    círculo VERMELHO (direita) sobre o robô, com a roda castor apontada para frente.
+
+    Convenção (X+ esquerda->direita, Y+ baixo->cima, theta+ anti-horário):
+      - Vetor (Amarelo -> Vermelho) aponta para a DIREITA do robô (theta - 90°).
+      - Rotacionando +90° (anti-horário) obtém-se a FRENTE exata do robô:
+            fx = -dy_yr,  fy = +dx_yr  =>  theta = atan2(dx_yr, -dy_yr)
+      - 100% imune a obstáculos pretos ou fita preta da borda e sem ambiguidade de 180°.
+
+    Retorna:
+      - theta_rad: ângulo frontal do robô em radianos (ou None se amarelo não encontrado)
+      - amarelo_px: (cx, cy) do círculo amarelo em pixels da imagem retificada (ou None)
+      - raio_amarelo_px: raio aproximado do círculo amarelo em pixels (ou None)
+    """
+    alt, larg = imagem_hsv.shape[:2]
+    rx_px, ry_px = centro_vermelho_px
+    ppm = float(cfg.pixels_por_metro)
+
+    # Recorta janela ao redor do marcador vermelho para busca rápida e livre de ruído distante
+    r_max_px = int(math.ceil(cfg.dist_max_amarelo_vermelho_m * ppm)) + 20
+    x0 = max(0, int(math.floor(rx_px)) - r_max_px)
+    x1 = min(larg, int(math.ceil(rx_px)) + r_max_px + 1)
+    y0 = max(0, int(math.floor(ry_px)) - r_max_px)
+    y1 = min(alt, int(math.ceil(ry_px)) + r_max_px + 1)
+
+    roi_hsv = imagem_hsv[y0:y1, x0:x1]
+    lim_inf = np.array([cfg.hsv_amarelo_h_min, cfg.hsv_amarelo_s_min, cfg.hsv_amarelo_v_min], dtype=np.uint8)
+    lim_sup = np.array([cfg.hsv_amarelo_h_max, 255, 255], dtype=np.uint8)
+    masc_am = cv2.inRange(roi_hsv, lim_inf, lim_sup)
+
+    if mascara_mesa is not None:
+        masc_am = cv2.bitwise_and(masc_am, mascara_mesa[y0:y1, x0:x1])
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    masc_am = cv2.morphologyEx(masc_am, cv2.MORPH_OPEN, kernel, iterations=1)
+    masc_am = cv2.morphologyEx(masc_am, cv2.MORPH_CLOSE, kernel, iterations=2)
+
+    contornos, _ = cv2.findContours(masc_am, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contornos:
+        return None, None, None
+
+    area_min_px = max(25.0, 0.5 * cfg.area_min_robo_m2 * (ppm ** 2))
+    melhor = None
+    melhor_area = 0.0
+
+    for c in contornos:
+        area = cv2.contourArea(c)
+        if area < area_min_px:
+            continue
+        M = cv2.moments(c)
+        if M["m00"] == 0:
+            continue
+        ax_px = (M["m10"] / M["m00"]) + x0
+        ay_px = (M["m01"] / M["m00"]) + y0
+        dist_m = math.hypot(rx_px - ax_px, ry_px - ay_px) / ppm
+        if cfg.dist_min_amarelo_vermelho_m <= dist_m <= cfg.dist_max_amarelo_vermelho_m:
+            if area > melhor_area:
+                (_, _), r_am = cv2.minEnclosingCircle(c)
+                melhor_area = area
+                melhor = (ax_px, ay_px, float(r_am))
+
+    if melhor is None:
+        return None, None, None
+
+    ax_px, ay_px, raio_am_px = melhor
+    # Converte ambos para metros na mesma convenção (X+ dir, Y+ cima se origem_cartesiana_inferior)
+    ax_m, ay_m = pixel_para_metro(ax_px, ay_px, alt, cfg, larg)
+    rx_m, ry_m = pixel_para_metro(rx_px, ry_px, alt, cfg, larg)
+
+    # Vetor Amarelo (esquerda) -> Vermelho (direita)
+    dx_yr = rx_m - ax_m
+    dy_yr = ry_m - ay_m
+    if math.hypot(dx_yr, dy_yr) < 1e-4:
+        return None, None, None
+
+    if cfg.origem_cartesiana_inferior:
+        # Sistema destro (X+ dir, Y+ cima): direita -> rotaciona +90° CCW -> frente = (-dy_yr, +dx_yr)
+        theta = math.atan2(dx_yr, -dy_yr)
+    else:
+        # Sistema de imagem (X+ dir, Y+ baixo): frente = (+dy_yr, -dx_yr)
+        theta = math.atan2(-dx_yr, dy_yr)
+
+    if cfg.offset_theta_robo_graus != 0.0:
+        ang = theta + math.radians(cfg.offset_theta_robo_graus)
+        theta = math.atan2(math.sin(ang), math.cos(ang))
+
+    return theta, (ax_px, ay_px), raio_am_px
+
+
 def detectar_robo_hsv(
     mesa_img: np.ndarray,
     cfg: ConfigMapa,
@@ -776,17 +880,17 @@ def detectar_robo_hsv(
 ) -> Tuple[Optional[Dict], np.ndarray]:
     """
     Localiza o robô e sua orientação na imagem retificada da mesa.
-    A posição (x, y) é obtida pelo marcador vermelho/laranja.
-    A orientação (theta) é obtida a partir da roda castor frontal.
+    Usa prioritariamente o par de marcadores AMARELO (esquerda) + VERMELHO (direita)
+    com a roda castor à frente; caso o amarelo não esteja visível, faz fallback para a roda castor.
     Retorna:
-      - dados_robo: Dicionário com (x_m, y_m, theta_rad, theta_graus, vertices_xy_m, castor_px, etc.) ou None
+      - dados_robo: Dicionário com (x_m, y_m, theta_rad, theta_graus, vertices_xy_m, etc.) ou None
       - mascara_exclusao_robo: Máscara binária dilatada da região do robô para removê-lo dos obstáculos
     """
     altura_px, largura_px = mesa_img.shape[:2]
     blur = cv2.GaussianBlur(mesa_img, (5, 5), 0)
     imagem_hsv = cv2.cvtColor(blur, cv2.COLOR_BGR2HSV)
 
-    # Faixa 1: Vermelho-alaranjado e Laranja (Hue 0 a 24)
+    # Faixa 1: Vermelho (Hue 0 a 14, sem invadir amarelo)
     limite_inferior1 = np.array([cfg.hsv_h_min1, cfg.hsv_s_min, cfg.hsv_v_min], dtype=np.uint8)
     limite_superior1 = np.array([cfg.hsv_h_max1, 255, 255], dtype=np.uint8)
     mascara1 = cv2.inRange(imagem_hsv, limite_inferior1, limite_superior1)
@@ -823,48 +927,65 @@ def detectar_robo_hsv(
     if M["m00"] == 0:
         return None, mascara_exclusao
 
-    # Centroide do marcador vermelho em pixels e em metros
+    # Centroide do marcador vermelho (lado direito) em pixels e em metros
     cx_px = M["m10"] / M["m00"]
     cy_px = M["m01"] / M["m00"]
     marcador_x_m, marcador_y_m = pixel_para_metro(cx_px, cy_px, altura_px, cfg, largura_px)
 
-    # Raio do marcador
+    # Raio do marcador vermelho
     (_, _), raio_px = cv2.minEnclosingCircle(maior_contorno)
     raio_m = round(float(raio_px / cfg.pixels_por_metro), 4)
 
-    # Orientação e detecção da roda castor dianteira
-    theta_rad, castor_px, mascara_corpo = estimar_theta_robo(
-        mesa_img, imagem_hsv, mascara_robo, (cx_px, cy_px), cfg, mascara_mesa
+    # 1) Método principal: comparação entre círculo AMARELO (esquerda) e VERMELHO (direita)
+    theta_rad, amarelo_px, raio_am_px = estimar_theta_marcadores_amarelo_vermelho(
+        imagem_hsv, (cx_px, cy_px), cfg, mascara_mesa
     )
+    castor_px = None
+    mascara_corpo = None
+    metodo_orientacao = "amarelo_vermelho"
 
-    if theta_rad is None:
-        print("[AVISO] Não foi possível localizar a roda castor do robô; usando o eixo do marcador.")
-        mu20 = M["mu20"] / M["m00"]
-        mu02 = M["mu02"] / M["m00"]
-        mu11 = M["mu11"] / M["m00"]
-        theta_img_rad = 0.5 * np.arctan2(2 * mu11, mu20 - mu02)
-        theta_rad = -theta_img_rad if cfg.origem_cartesiana_inferior else theta_img_rad
-        castor_px = None
+    if theta_rad is not None and amarelo_px is not None:
+        # O círculo VERMELHO está no centro do robô; o AMARELO fica na lateral esquerda apenas para orientação
+        base_cx_px, base_cy_px = cx_px, cy_px
+        base_x_m, base_y_m = marcador_x_m, marcador_y_m
     else:
-        print(f"[INFO] Roda castor detectada na frente do robô. Orientação theta: {np.degrees(theta_rad):.1f}°")
+        # 2) Fallback: roda castor dianteira (caso o círculo amarelo esteja ocluído)
+        metodo_orientacao = "castor"
+        base_cx_px, base_cy_px = cx_px, cy_px
+        base_x_m, base_y_m = marcador_x_m, marcador_y_m
+        theta_rad, castor_px, mascara_corpo = estimar_theta_robo(
+            mesa_img, imagem_hsv, mascara_robo, (cx_px, cy_px), cfg, mascara_mesa
+        )
+        if theta_rad is None:
+            metodo_orientacao = "eixo_marcador"
+            print("[AVISO] Não foi possível localizar amarelo nem castor; usando eixo do marcador vermelho.")
+            mu20 = M["mu20"] / M["m00"]
+            mu02 = M["mu02"] / M["m00"]
+            mu11 = M["mu11"] / M["m00"]
+            theta_img_rad = 0.5 * np.arctan2(2 * mu11, mu20 - mu02)
+            theta_rad = -theta_img_rad if cfg.origem_cartesiana_inferior else theta_img_rad
+            castor_px = None
 
-    # Desloca a posição reportada do marcador traseiro para o centro cinemático do robô
-    # (ponto médio do eixo entre as duas rodas motrizes, ~7.5 cm à frente do marcador na direção de theta)
-    robo_x_m = round(float(marcador_x_m + cfg.offset_centro_robo_m * np.cos(theta_rad)), 4)
-    robo_y_m = round(float(marcador_y_m + cfg.offset_centro_robo_m * np.sin(theta_rad)), 4)
+    # Desloca a posição reportada da traseira para o centro cinemático do robô
+    # (ponto médio do eixo entre as duas rodas motrizes, ~7.5 cm à frente na direção de theta)
+    robo_x_m = round(float(base_x_m + cfg.offset_centro_robo_m * np.cos(theta_rad)), 4)
+    robo_y_m = round(float(base_y_m + cfg.offset_centro_robo_m * np.sin(theta_rad)), 4)
     ang_img_robo = -theta_rad if cfg.origem_cartesiana_inferior else theta_rad
-    eixo_cx_px = cx_px + (cfg.offset_centro_robo_m * cfg.pixels_por_metro) * np.cos(ang_img_robo)
-    eixo_cy_px = cy_px + (cfg.offset_centro_robo_m * cfg.pixels_por_metro) * np.sin(ang_img_robo)
+    eixo_cx_px = base_cx_px + (cfg.offset_centro_robo_m * cfg.pixels_por_metro) * np.cos(ang_img_robo)
+    eixo_cy_px = base_cy_px + (cfg.offset_centro_robo_m * cfg.pixels_por_metro) * np.sin(ang_img_robo)
 
     # Vértices aproximados do marcador do robô
     perimetro = cv2.arcLength(maior_contorno, True)
     vertices_robo_px = cv2.approxPolyDP(maior_contorno, cfg.epsilon_poligono * perimetro, True).reshape(-1, 2)
     vertices_robo_m = np.array([pixel_para_metro(vx, vy, altura_px, cfg, largura_px) for vx, vy in vertices_robo_px])
 
-    # Cria máscara de exclusão dilatada para apagar todo o robô (marcador, rodas, chassi e castor) da máscara de obstáculos
+    # Cria máscara de exclusão dilatada para apagar todo o robô (vermelho, amarelo, chassi, rodas e castor)
     margem_exclusao_px = int(cfg.margem_exclusao_robo * cfg.pixels_por_metro)
     cv2.circle(mascara_exclusao, (int(cx_px), int(cy_px)), int(raio_px + margem_exclusao_px), 255, -1)
-    cv2.circle(mascara_exclusao, (int(eixo_cx_px), int(eixo_cy_px)), int(0.14 * cfg.pixels_por_metro), 255, -1)
+    cv2.circle(mascara_exclusao, (int(eixo_cx_px), int(eixo_cy_px)), int(0.15 * cfg.pixels_por_metro), 255, -1)
+    if amarelo_px is not None:
+        r_am = int((raio_am_px or raio_px) + margem_exclusao_px)
+        cv2.circle(mascara_exclusao, (int(amarelo_px[0]), int(amarelo_px[1])), r_am, 255, -1)
     if mascara_corpo is not None:
         kernel_dil = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
         corpo_dil = cv2.dilate(mascara_corpo, kernel_dil)
@@ -880,9 +1001,11 @@ def detectar_robo_hsv(
         "offset_centro_m": cfg.offset_centro_robo_m,
         "theta_rad": round(float(theta_rad), 4),
         "theta_graus": round(float(np.degrees(theta_rad)), 2),
+        "metodo_orientacao": metodo_orientacao,
         "raio_marcador_m": raio_m,
         "vertices_xy_m": vertices_robo_m,
         "centro_px": (int(cx_px), int(cy_px)),
+        "amarelo_px": (int(round(amarelo_px[0])), int(round(amarelo_px[1]))) if amarelo_px else None,
         "eixo_px": (int(round(eixo_cx_px)), int(round(eixo_cy_px))),
         "castor_px": (int(castor_px[0]), int(castor_px[1])) if castor_px else None,
         "raio_px": int(raio_px)
@@ -1004,8 +1127,17 @@ def extrair_obstaculos_poligonais(
             cv2.circle(img_debug, eixo_px, int(0.11 * cfg.pixels_por_metro), (255, 0, 255), 1)
 
         ang_img = -dados_robo["theta_rad"] if cfg.origem_cartesiana_inferior else dados_robo["theta_rad"]
+        amarelo_px = dados_robo.get("amarelo_px")
         castor = dados_robo.get("castor_px")
-        if castor is not None:
+        if amarelo_px is not None:
+            ax_p, ay_p = amarelo_px
+            cv2.circle(img_debug, (ax_p, ay_p), r_px, (0, 255, 255), 2)
+            cv2.circle(img_debug, (ax_p, ay_p), 4, (0, 255, 255), -1)
+            cv2.line(img_debug, (ax_p, ay_p), (rx, ry), (255, 200, 0), 2)
+            ponta_x = int(round(rx + (r_px + 55) * np.cos(ang_img)))
+            ponta_y = int(round(ry + (r_px + 55) * np.sin(ang_img)))
+            cv2.arrowedLine(img_debug, (rx, ry), (ponta_x, ponta_y), (0, 255, 0), 3, tipLength=0.3)
+        elif castor is not None:
             cx_c, cy_c = castor
             cv2.circle(img_debug, (cx_c, cy_c), 10, (255, 255, 0), 2)
             cv2.circle(img_debug, (cx_c, cy_c), 4, (0, 255, 255), -1)
@@ -1310,8 +1442,8 @@ if __name__ == "__main__":
                         help="brilho (V do HSV, 0-255) máximo da fita preta (padrão 60)")
     parser.add_argument('--offset-theta', type=float, default=0.0,
                         help="correção angular adicional somada ao theta do robô em graus")
-    parser.add_argument('--offset-centro', type=float, default=0.075,
-                        help="distância em metros do marcador vermelho traseiro ao centro do eixo das rodas (padrão 0.075)")
+    parser.add_argument('--offset-centro', type=float, default=0.0,
+                        help="distância em metros do marcador vermelho ao centro cinemático do robô (padrão 0.0)")
     parser.add_argument('--limiar-corpo', type=int, default=90,
                         help="brilho (V do HSV, 0-255) máximo para segmentação das peças/castor do robô (padrão 90)")
 

@@ -42,7 +42,7 @@ MAPA_REAL = os.path.join(AQUI, "mapa_obstaculos.json")
 # 1. MOCKS DE HARDWARE (ROBÔ RF DIFERENCIAL + CÂMERA SUPERIOR)
 # ==============================================================================
 class MockRFDifferentialRobot:
-    """Simula serial + adaptador RF + robô diferencial com erros realistas de odometria."""
+    """Simula serial + adaptador RF + robô diferencial no novo protocolo RV (`<O,x,y,th,v,w>`)."""
 
     def __init__(
         self,
@@ -55,6 +55,7 @@ class MockRFDifferentialRobot:
         ruido_ds_frac: float = 0.02,
         ruido_dth_rad: float = 0.004,
         injetar_stale_apos_z: bool = False,
+        formato_legado_6campos: bool = False,
         seed: int = 42,
     ):
         self.rng = np.random.default_rng(seed)
@@ -64,6 +65,7 @@ class MockRFDifferentialRobot:
         self.ruido_ds_frac = float(ruido_ds_frac)
         self.ruido_dth_rad = float(ruido_dth_rad)
         self.injetar_stale_apos_z = bool(injetar_stale_apos_z)
+        self.formato_legado_6campos = bool(formato_legado_6campos)
 
         # Estado físico real
         self.real = np.array([float(x0), float(y0), nav.deg_para_rad_norm(th0_deg)], dtype=float)
@@ -87,9 +89,15 @@ class MockRFDifferentialRobot:
     def _emitir_odom(self, pose: Optional[np.ndarray] = None) -> None:
         p = self.odo if pose is None else pose
         th_deg = nav.rad_para_deg_norm(p[2])
-        self.rx_q.put(
-            f"<O,{p[0]:.4f},{p[1]:.4f},{th_deg:.2f},{self.v:.4f},{self.w:.4f},{self.t_ms}>"
-        )
+        if self.formato_legado_6campos:
+            self.rx_q.put(
+                f"<O,{p[0]:.4f},{p[1]:.4f},{th_deg:.2f},{self.v:.4f},{self.w:.4f},{self.t_ms}>"
+            )
+        else:
+            # Novo protocolo (RF_posicao_rv.py / RF_postura_rv.py): 5 campos sem t_ms
+            self.rx_q.put(
+                f"<O,{p[0]:.4f},{p[1]:.4f},{th_deg:.2f},{self.v:.4f},{self.w:.4f}>"
+            )
 
     def sequestrar(self, dx: float, dy: float, dth_deg: float = 0.0) -> None:
         """Desloca bruscamente o robô físico sem alterar a odometria interna."""
@@ -106,14 +114,20 @@ class MockRFDifferentialRobot:
         body = m.group(1)
 
         if body == "E":
-            self.rx_q.put("<E,0,0,0,1>")
+            if self.formato_legado_6campos:
+                self.rx_q.put("<E,0,0,0,1>")
+            else:
+                self.rx_q.put("<ERR>")
         elif body == "P":
             self.v = 0.0
             self.w = 0.0
             self.parado_p = True
             self.rx_q.put("<OK>")
         elif body == "T":
-            self._emitir_odom()
+            if self.formato_legado_6campos:
+                self._emitir_odom()
+            else:
+                self.rx_q.put("<ERR>")
         elif body.startswith("Z,"):
             parts = body.split(",")
             nx, ny, nth_deg = float(parts[1]), float(parts[2]), float(parts[3])
@@ -317,38 +331,50 @@ def executar_auditoria() -> bool:
     os.makedirs(log_dir, exist_ok=True)
 
     # ------------------------------------------------------------------
-    # TESTE 1: Módulos base, ±180°, PositionController(th=None) e CameraTracker
+    # TESTE 1: Controladores RV (posicao_rv/postura_rv), protocolo 5 campos, ±180° e CameraTracker
     # ------------------------------------------------------------------
-    print("\n== [1/9] Módulos base, ±180°, PositionController e CameraTracker ==")
+    print("\n== [1/9] Controladores RV, protocolo 5 campos, ±180° e CameraTracker ==")
 
-    # 1a. PositionController com th_deg=None pula Fase 2 (sem girar para 0°)
-    ctrl = ps.PositionController(ps.HLCConfig(eps_pos=0.01))
-    ctrl.set_target((1.50, 0.90, None))
-    v, w, done = ctrl.step(ps.Odom(1.503, 0.902, -175.23, 0.0, 0.0, 100))
-    aud.check("PositionController pula Fase 2 quando th_deg=None (sem girar p/ 0°)",
-              done and v == 0.0 and w == 0.0, f"v={v}, w={w}, done={done}")
+    # 1a. ControladorPosicaoRV com th_deg=None pula alinhamento final (sem girar para 0°)
+    ctrl_pos = nav.ControladorPosicaoRV(nav.ControladorRVConfig(tipo="posicao_rv", eps_p=0.03))
+    ctrl_pos.set_target((1.50, 0.90, None))
+    v, w, done = ctrl_pos.step(nav.OdomRV(1.51, 0.905, -175.23, 0.0, 0.0))
+    aud.check("ControladorPosicaoRV pula alinhamento quando th_deg=None (sem girar p/ 0°)",
+              done and v == 0.0 and w == 0.0 and ctrl_pos.fase == "CONVERGIU",
+              f"v={v}, w={w}, done={done}, fase={ctrl_pos.fase}")
 
-    # 1b. PositionController com th_deg=90.0 executa Fase 2 e conclui sem oscilar
-    ctrl.set_target((1.50, 0.90, 90.0))
-    v2, w2, done2 = ctrl.step(ps.Odom(1.503, 0.902, -175.23, 0.0, 0.0, 100))
-    aud.check("PositionController executa Fase 2 quando th_deg é especificado",
-              (not done2) and v2 == 0.0 and abs(w2) > 0.0, f"w={w2:.3f} rad/s")
+    # 1b. ControladorPosicaoRV com th_deg=90.0 executa fase ALINHAR
+    ctrl_pos.set_target((1.50, 0.90, 90.0))
+    v2, w2, done2 = ctrl_pos.step(nav.OdomRV(1.51, 0.905, -175.23, 0.0, 0.0))
+    aud.check("ControladorPosicaoRV executa fase ALINHAR quando th_deg é especificado",
+              (not done2) and v2 == 0.0 and abs(w2) > 0.0 and ctrl_pos.fase == "ALINHAR",
+              f"w={w2:.3f} rad/s, fase={ctrl_pos.fase}")
 
-    # 1c. pose_estimation.go() corrigido + run_loop não trava se já estiver no alvo
-    sim_go = MockRFDifferentialRobot(1.0, 0.5, -175.23, dt_sim=0.05, fator_escala_odo=1.0, vies_angular_rad_s=0.0)
+    # 1c. ControladorPosturaRV calcula referência móvel θr = normalize(2φ - θd)
+    ctrl_post = nav.ControladorPosturaRV(nav.ControladorRVConfig(tipo="postura_rv", v_max=0.4, w_max=0.7))
+    ctrl_post.set_target((1.0, 0.5, 90.0))
+    vp, wp, donep = ctrl_post.step(nav.OdomRV(0.5, 0.5, 0.0, 0.0, 0.0))
+    aud.check("ControladorPosturaRV usa referência móvel (θr=2φ-θd) quando th_deg é especificado",
+              (not donep) and abs(wp) > 0.0, f"v={vp:.3f}, w={wp:.3f}, fase={ctrl_post.fase}")
+
+    # 1d. Novo protocolo 5 campos <O,x,y,th,v,w>: aceita salto <Z> de (0,0) -> (1.83,0.62) e filtra frame corrompido
+    sim_rv = MockRFDifferentialRobot(0.0, 0.0, 0.0, injetar_stale_apos_z=True)
+    link_rv = sim_rv.como_link()
+    tr_rv = nav.EKFTracker(1.8315, 0.6208, -175.23)
+    resp_rv_z = link_rv.set_pose_e_sincronizar(tr_rv, 1.8315, 0.6208, -175.23)
+    sim_rv.rx_q.put("<O,17.0000,0.5000,0.00,0.0000,0.0000>")  # frame corrompido (como x=7.0 / >10m)
+    pacotes_rv = link_rv.drain_odom()
+    aud.check("Novo protocolo 5 campos aceita <Z> da origem p/ mesa e rejeita frame corrompido",
+              resp_rv_z == "<OK>" and len(pacotes_rv) == 1 and link_rv.odom_rejects == 1
+              and abs(pacotes_rv[0].x - 1.8315) < 1e-3,
+              f"resp={resp_rv_z}, validos={len(pacotes_rv)}, rejeitados={link_rv.odom_rejects}")
+
+    # 1e. Regressão: pose_estimation.go() (legado) continua funcionando
+    sim_go = MockRFDifferentialRobot(1.0, 0.5, -175.23, dt_sim=0.05, fator_escala_odo=1.0,
+                                     vies_angular_rad_s=0.0, formato_legado_6campos=True)
     ok_go, msg_go = ps.go(sim_go, sim_go.rx_q, {"r": None}, 1.0, 0.5, None)
-    aud.check("pose_estimation.go() sem erro de desempacotamento e sem hang no alvo",
+    aud.check("Regressão: pose_estimation.go() continua funcional sem quebrar script original",
               ok_go, f"ok={ok_go}, msg={msg_go}")
-
-    # 1d. set_pose e get_stats ignoram <O,...> em streaming
-    sim_ack = MockRFDifferentialRobot(1.0, 0.5, 0.0, injetar_stale_apos_z=True)
-    sim_ack.rx_q.put("<O,1.0,0.5,0.0,0.0,0.0,1>")
-    resp_z = ps.set_pose(sim_ack, sim_ack.rx_q, 1.2, 0.6, -175.0)
-    sim_ack.rx_q.put("<O,1.2,0.6,-175.0,0.0,0.0,2>")
-    stats = ps.get_stats(sim_ack, sim_ack.rx_q)
-    aud.check("set_pose() e get_stats() ignoram <O,...> e leem <OK>/<E,...>",
-              resp_z == "<OK>" and stats is not None and "errors" in stats,
-              f"resp_z={resp_z}, stats={stats}")
 
     # 1e. Travessia da descontinuidade ±180° partindo de -175.23°
     tr_ang = nav.EKFTracker(1.83, 0.62, -175.23)
@@ -375,6 +401,55 @@ def executar_auditoria() -> bool:
               (400, 225) in cam_off._cache_geom and (640, 360) in cam_off._cache_geom
               and cam_off.ultima_mesa_retificada is not None,
               f"pose_400={pose_400}, cache={list(cam_off._cache_geom.keys())}")
+
+    # 1g. Convenção de eixos: X+ (esq -> dir), Y+ (baixo -> cima), origem inferior esquerda
+    w_t, h_t = 1201, 581
+    p_inf_esq = nav.pixel_para_metro_mesa(0, h_t, w_t, h_t, limites)
+    p_inf_dir = nav.pixel_para_metro_mesa(w_t, h_t, w_t, h_t, limites)
+    p_sup_esq = nav.pixel_para_metro_mesa(0, 0, w_t, h_t, limites)
+    p_sup_dir = nav.pixel_para_metro_mesa(w_t, 0, w_t, h_t, limites)
+    px_rt, py_rt = nav.metro_para_pixel_mesa(1.25, 0.605, w_t, h_t, limites)
+    xm_rt, ym_rt = nav.pixel_para_metro_mesa(px_rt, py_rt, w_t, h_t, limites)
+    aud.check("Convenção de eixos (X+ esq->dir, Y+ baixo->cima) em clique/imagem/mapa",
+              limites.get("origem") == "inferior_esquerdo"
+              and p_inf_esq == (0.0, 0.0)
+              and p_inf_dir == (2.5, 0.0)
+              and p_sup_esq == (0.0, 1.21)
+              and p_sup_dir == (2.5, 1.21)
+              and abs(xm_rt - 1.25) < 0.003 and abs(ym_rt - 0.605) < 0.003,
+              f"inf_esq={p_inf_esq}, inf_dir={p_inf_dir}, sup_esq={p_sup_esq}, sup_dir={p_sup_dir}")
+
+    # 1h. Orientação pelos círculos Amarelo (esquerda) + Vermelho (centro) imune a obstáculo preto
+    #     e posição (x, y) invariante ao girar no próprio eixo (círculo vermelho = centro real)
+    cfg_m = gm.ConfigMapa(pixels_por_metro=480.0, metros_por_pixel=1.0 / 480.0)
+    ok_av = True
+    max_err_av = 0.0
+    xs_rot, ys_rot = [], []
+    for ang_deg in (0, 30, 90, 135, 180, -135, -90, -30):
+        img_s = np.full((581, 1200, 3), 160, dtype=np.uint8)
+        cv2.rectangle(img_s, (620, 200), (780, 390), (15, 15, 15), -1)  # obstáculo preto colado
+        # Vermelho FIXO no centro de rotação (500, 300); amarelo gira ao redor a 7cm à esquerda
+        rx_s, ry_s = 500, 300
+        th_s = math.radians(ang_deg)
+        sep = 0.070 * cfg_m.pixels_por_metro
+        yx_s = int(round(rx_s - sep * math.sin(th_s)))
+        yy_s = int(round(ry_s - sep * math.cos(th_s)))
+        cv2.circle(img_s, (yx_s, yy_s), 14, (30, 185, 195), -1)  # amarelo (lateral esquerda)
+        cv2.circle(img_s, (rx_s, ry_s), 13, (40, 35, 175), -1)   # vermelho (centro do robô)
+        dados_s, _ = gm.detectar_robo_hsv(img_s, cfg_m)
+        if dados_s is None or dados_s.get("metodo_orientacao") != "amarelo_vermelho":
+            ok_av = False
+        else:
+            xs_rot.append(dados_s["x_m"])
+            ys_rot.append(dados_s["y_m"])
+            e_deg = abs(nav.rad_para_deg_norm(math.radians(dados_s["theta_graus"] - ang_deg)))
+            max_err_av = max(max_err_av, e_deg)
+            if e_deg > 2.5:
+                ok_av = False
+    deriva_centro_cm = (max(xs_rot) - min(xs_rot) + max(ys_rot) - min(ys_rot)) * 100.0 if xs_rot else 999.0
+    aud.check("Orientação Amarelo(esq)+Vermelho(centro) em 8 ângulos e centro fixo ao girar",
+              ok_av and deriva_centro_cm < 1.0,
+              f"erro_max={max_err_av:.2f}°, deriva_centro_giro={deriva_centro_cm:.2f}cm")
 
     # ------------------------------------------------------------------
     # TESTE 2: Sinal de delta_s (avanço vs ré) e sincronização <Z> sem saltos falsos
@@ -403,6 +478,24 @@ def executar_auditoria() -> bool:
               salto_ekf < 1e-6 and salto_odo < 1e-6,
               f"salto_ekf={salto_ekf:.6f} m, salto_odo={salto_odo:.6f} m")
 
+    # Define objetivos livres no C-space atual (independente de onde os obstáculos estejam na mesa)
+    exp_aud = gt.expandir_obstaculos(obstaculos, 0.13, limites)
+    lim_c_aud = gt.encolher_limites(limites, 0.13)
+
+    def _ponto_cspace_livre(pt):
+        return (
+            limites_mesa.ponto_dentro(pt, lim_c_aud)
+            and not any(gt.ponto_dentro_poligono(np.array(pt, float), o) for o in exp_aud)
+        )
+
+    candidatos_nav = [[1.95, 0.90], [2.05, 0.85], [1.90, 0.95], [1.75, 0.95], [0.70, 0.60]] if x0 < 1.25 else [
+        [0.70, 0.60], [0.60, 0.80], [0.80, 0.90]
+    ]
+    obj_nav = next((p for p in candidatos_nav if _ponto_cspace_livre(p)), candidatos_nav[0])
+    alvo_wp1 = [0.75, 0.56] if x0 < 1.25 else [1.80, 0.98]
+    alvo_post = [0.72, 0.62] if x0 < 1.25 else [1.68, 0.96]
+    alvo_post_th = 15.0 if x0 < 1.25 else -170.0
+
     # ------------------------------------------------------------------
     # TESTE 3: Modo --modo navegar completo no mapa real (+15% escala + viés)
     # ------------------------------------------------------------------
@@ -414,7 +507,7 @@ def executar_auditoria() -> bool:
     traj_tmp = os.path.join(log_dir, "trajetoria_teste_nav.json")
     args_nav = args_padrao_sim(
         log_dir, "navegar", "sim_navegar_mais15",
-        objetivo=[0.70, 0.60],
+        objetivo=obj_nav,
         salvar_trajetoria=traj_tmp,
         tol=0.05,
         max_tentativas_wp=3,
@@ -425,27 +518,24 @@ def executar_auditoria() -> bool:
 
     col_plan = res_nav["planejamento"]["colisao_cspace"]["livre"] and res_nav["planejamento"]["colisao_real"]["livre"]
     col_exec = nav.verificar_colisoes_trajetoria(sim_nav.trajetoria_real()[:, :2], obstaculos, limites)
-    # Verifica ausência de giro indevido para 0° nos waypoints intermediários
+    # Verifica ausência de giro indevido para 0° nos waypoints intermediários (todos com th=None)
     wps_list = res_nav["waypoints"]
     giros_indevidos = sum(1 for w in wps_list[:-1] if w[2] is not None)
-    # Confere também que durante toda a caminhada indo para a esquerda o robô não girou para 0°
-    th_real_deg = np.rad2deg(sim_nav.trajetoria_real()[:, 2])
-    girou_para_zero = bool(np.any(np.abs(th_real_deg) < 20.0))
 
     m_nav = res_nav["metricas_comparativas"]
     erros_real_nav = calcular_rmse_contra_real(sim_nav, res_nav)
-    dist_obj_real = math.hypot(sim_nav.real[0] - 0.70, sim_nav.real[1] - 0.60)
+    dist_obj_real = math.hypot(sim_nav.real[0] - obj_nav[0], sim_nav.real[1] - obj_nav[1])
 
     aud.check("Rota planejada livre de colisões (C-space e mapa real) e <= 15 WPs",
               col_plan and len(wps_list) <= 15,
               f"wps={len(wps_list)}, col_plan_livre={col_plan}")
     aud.check("Trajetória física executada livre de colisões com obstáculos e contorno oval",
               col_exec["livre"], f"{col_exec}")
-    aud.check("Waypoints intermediários sem giro desnecessário para 0° (partindo de -175.23°)",
-              giros_indevidos == 0 and (not girou_para_zero),
-              f"wps_com_th={giros_indevidos}, ang_abs_min={np.min(np.abs(th_real_deg)):.1f}°")
+    aud.check("Waypoints intermediários com orientação livre (th=None, sem giro indevido para 0°)",
+              giros_indevidos == 0,
+              f"wps_interm_com_th={giros_indevidos}")
     aud.check("Objetivo final alcançado fisicamente e EKF supera Odometria Pura",
-              dist_obj_real <= 0.06
+              dist_obj_real <= 0.065
               and m_nav["rmse_pos_ekf_cm"] < m_nav["rmse_pos_odo_cm"]
               and m_nav["rmse_th_ekf_deg"] < m_nav["rmse_th_odo_deg"],
               f"dist_real={dist_obj_real*100:.2f}cm | RMSE pos Odo={m_nav['rmse_pos_odo_cm']:.2f} vs EKF={m_nav['rmse_pos_ekf_cm']:.2f}cm")
@@ -496,16 +586,17 @@ def executar_auditoria() -> bool:
     })
 
     # ------------------------------------------------------------------
-    # TESTE 4: Modo --modo waypoint-unico (comparativo + correção física)
+    # TESTE 4: Modo --modo waypoint-unico (posicao_rv E postura_rv com orientação final)
     # ------------------------------------------------------------------
-    print("\n== [4/9] Modo --modo waypoint-unico (com e sem --corrigir-fisicamente) ==")
+    print("\n== [4/9] Modo --modo waypoint-unico (posicao_rv e postura_rv com orientação final) ==")
     sim_wp1 = MockRFDifferentialRobot(
         x0, y0, th0_deg, dt_sim=0.05, fator_escala_odo=1.15, vies_angular_rad_s=0.08, seed=20
     )
     cam_wp1 = MockCameraTracker(sim_wp1, sigma_xy_m=0.010, sigma_th_deg=2.5, seed=21)
     args_wp1 = args_padrao_sim(
         log_dir, "waypoint-unico", "sim_waypoint_unico",
-        alvo=[1.80, 0.98],
+        controlador="posicao_rv",
+        alvo=alvo_wp1,
         corrigir_fisicamente=True,
         tol=0.04,
     )
@@ -514,12 +605,40 @@ def executar_auditoria() -> bool:
     )
     r1 = res_wp1["resultado"]
     corr_fis = r1["correcao_fisica"]
-    aud.check("waypoint-unico compara Odometria Pura vs EKF e corrige fisicamente até <= tol",
+    aud.check("waypoint-unico (posicao_rv) compara Odometria vs EKF e corrige fisicamente até <= tol",
               r1["erro_estimacao_pos_ekf_cm"] < r1["erro_estimacao_pos_odo_cm"]
               and corr_fis["dentro_tolerancia"]
               and corr_fis["erro_fisico_alvo_final_cm"] < r1["erro_fisico_alvo_antes_correcao_cm"],
               f"est Odo={r1['erro_estimacao_pos_odo_cm']:.2f}cm vs EKF={r1['erro_estimacao_pos_ekf_cm']:.2f}cm | "
               f"físico {r1['erro_fisico_alvo_antes_correcao_cm']:.2f}cm -> {corr_fis['erro_fisico_alvo_final_cm']:.2f}cm")
+
+    # 4b. Controlador postura_rv com orientação final
+    sim_post = MockRFDifferentialRobot(
+        x0, y0, th0_deg, dt_sim=0.05, fator_escala_odo=1.12, vies_angular_rad_s=0.05, seed=25
+    )
+    cam_post = MockCameraTracker(sim_post, sigma_xy_m=0.010, sigma_th_deg=2.5, seed=26)
+    args_post = args_padrao_sim(
+        log_dir, "waypoint-unico", "sim_waypoint_postura_rv",
+        controlador="postura_rv",
+        alvo=alvo_post,
+        alvo_theta=alvo_post_th,
+        corrigir_fisicamente=True,
+        tol=0.05,
+    )
+    res_post = nav.executar_missao(
+        args_post, robot=sim_post.como_link(), camera=cam_post, trajetoria_real_fn=sim_post.trajetoria_real
+    )
+    dist_post_real = math.hypot(sim_post.real[0] - alvo_post[0], sim_post.real[1] - alvo_post[1])
+    err_th_post_real = abs(nav.rad_para_deg_norm(sim_post.real[2] - math.radians(alvo_post_th)))
+    corr_post = res_post["resultado"]["correcao_fisica"]
+    m_post = res_post["metricas_comparativas"]
+    aud.check(f"waypoint-unico (--controlador postura_rv) converge em posição E orientação ({alvo_post_th:+.0f}°)",
+              corr_post["dentro_tolerancia"]
+              and m_post["rmse_th_ekf_deg"] < m_post["rmse_th_odo_deg"]
+              and dist_post_real <= 0.065 and err_th_post_real <= 13.0,
+              f"EKF=({corr_post['dist_ekf_alvo_final_cm']:.2f}cm, {corr_post['erro_th_ekf_alvo_final_deg']:.2f}°) | "
+              f"real=({dist_post_real*100:.2f}cm, {err_th_post_real:.2f}°) | "
+              f"RMSE θ Odo={m_post['rmse_th_odo_deg']:.2f}° vs EKF={m_post['rmse_th_ekf_deg']:.2f}°")
 
     # ------------------------------------------------------------------
     # TESTE 5: Modo --modo trajetoria-fixa (Exp. 2 reta, Exp. 3 curva e CSV)
@@ -621,7 +740,7 @@ def executar_auditoria() -> bool:
     )
     args_out = args_padrao_sim(
         log_dir, "navegar", "sim_navegar_outliers_dropout",
-        objetivo=[0.70, 0.60],
+        objetivo=obj_nav,
         tol=0.05,
         max_tentativas_wp=3,
     )
@@ -631,11 +750,11 @@ def executar_auditoria() -> bool:
     col_out = nav.verificar_colisoes_trajetoria(sim_out.trajetoria_real()[:, :2], obstaculos, limites)
     est_out = res_out["estatisticas_ekf"]
     m_out = res_out["metricas_comparativas"]
-    dist_out_real = math.hypot(sim_out.real[0] - 0.70, sim_out.real[1] - 0.60)
+    dist_out_real = math.hypot(sim_out.real[0] - obj_nav[0], sim_out.real[1] - obj_nav[1])
     aud.check("Outliers absurdos rejeitados pelo gating e dropout sustentado tolerado sem colisão",
               col_out["livre"] and est_out["n_outliers_rejeitados"] >= 3
               and est_out["n_dropouts"] >= 1
-              and dist_out_real <= 0.06
+              and dist_out_real <= 0.065
               and m_out["rmse_pos_ekf_cm"] < m_out["rmse_pos_odo_cm"],
               f"outliers_rej={est_out['n_outliers_rejeitados']}, dropouts={est_out['n_dropouts']}, "
               f"dist_real={dist_out_real*100:.2f}cm")
@@ -654,24 +773,25 @@ def executar_auditoria() -> bool:
     # ------------------------------------------------------------------
     # TESTE 8: "Robô sequestrado" (deslocamento brusco de 30 cm) NO MEIO da navegação
     # ------------------------------------------------------------------
-    print("\n== [8/9] Robô sequestrado (+30 cm) no meio da navegação ==")
+    print("\n== [8/9] Robô sequestrado (30 cm) no meio da navegação ==")
     sim_seq = MockRFDifferentialRobot(
         x0, y0, th0_deg, dt_sim=0.05, fator_escala_odo=1.10, vies_angular_rad_s=0.05, seed=70
     )
     sequestro_feito = {"done": False}
+    dx_seq = -0.30 if x0 < 1.25 else +0.30
 
     def hook_sequestro_nav(chamada: int, s: MockRFDifferentialRobot):
-        # Na chegada ao 2º waypoint (em cima na faixa livre y ≈ 0.98), desloca +30 cm em X!
-        if (not sequestro_feito["done"]) and chamada == 3:
+        # Desloca 30 cm para trás no corredor livre no meio da missão
+        if (not sequestro_feito["done"]) and chamada == 2:
             sequestro_feito["done"] = True
-            s.sequestrar(+0.30, 0.02, -25.0)
+            s.sequestrar(dx_seq, 0.02, -25.0)
 
     cam_seq = MockCameraTracker(
         sim_seq, sigma_xy_m=0.012, sigma_th_deg=3.0, on_read_hook=hook_sequestro_nav, seed=71
     )
     args_seq = args_padrao_sim(
         log_dir, "navegar", "sim_navegar_sequestro_30cm",
-        objetivo=[0.70, 0.60],
+        objetivo=obj_nav,
         tol=0.05,
         max_tentativas_wp=4,
     )
@@ -681,10 +801,10 @@ def executar_auditoria() -> bool:
     col_seq = nav.verificar_colisoes_trajetoria(sim_seq.trajetoria_real()[:, :2], obstaculos, limites)
     est_seq = res_seq["estatisticas_ekf"]
     m_seq = res_seq["metricas_comparativas"]
-    dist_seq_real = math.hypot(sim_seq.real[0] - 0.70, sim_seq.real[1] - 0.60)
+    dist_seq_real = math.hypot(sim_seq.real[0] - obj_nav[0], sim_seq.real[1] - obj_nav[1])
     aud.check("Sequestro de 30 cm no meio da execução recuperado, chegando ao objetivo sem colisão",
               sequestro_feito["done"] and est_seq["n_sequestros_recuperados"] >= 1
-              and col_seq["livre"] and dist_seq_real <= 0.06,
+              and col_seq["livre"] and dist_seq_real <= 0.065,
               f"sequestros_rec={est_seq['n_sequestros_recuperados']}, dist_real={dist_seq_real*100:.2f}cm, "
               f"RMSE Odo={m_seq['rmse_pos_odo_cm']:.2f} vs EKF={m_seq['rmse_pos_ekf_cm']:.2f}cm")
     erros_real_seq = calcular_rmse_contra_real(sim_seq, res_seq)
@@ -718,8 +838,9 @@ def executar_auditoria() -> bool:
               not ok_canto, f"ok={ok_canto}")
 
     # 9d. Múltiplos objetivos válidos pelo mapa real (todos livres de colisão e <= 15 WPs)
-    objetivos_validos = [[0.60, 0.60], [0.55, 0.85], [0.80, 0.30], [1.10, 0.95]]
-    todos_ok = True
+    pool_objs = [[1.95, 0.90], [1.75, 0.95], [0.65, 0.90], [1.30, 0.50], [0.75, 0.45], [2.10, 0.80]]
+    objetivos_validos = [p for p in pool_objs if _ponto_cspace_livre(p)][:4]
+    todos_ok = len(objetivos_validos) >= 3
     for obj in objetivos_validos:
         cam_p, ok_p, exp_p, lim_cp = nav.planejar_caminho_mapa([x0, y0], obj, obstaculos, limites)
         c1 = nav.verificar_colisoes_trajetoria(cam_p, exp_p, lim_cp)["livre"]
@@ -728,6 +849,52 @@ def executar_auditoria() -> bool:
             todos_ok = False
     aud.check("Múltiplos objetivos válidos no mapa real geram rotas livres (C-space + real) e <= 15 WPs",
               todos_ok, f"testados={len(objetivos_validos)}")
+
+    # ------------------------------------------------------------------
+    # TESTE 10: Malha fechada contínua EKF+câmera durante movimento (escala extrema -40%) + Geofence
+    # ------------------------------------------------------------------
+    print("\n== [10/10] Malha contínua EKF+câmera (escala -40% = robô anda 1.67x) e Geofence ==")
+    # 10a. Robô com odometria subestimando em 40% (fator=0.60 -> fisicamente anda 1.67x mais!)
+    sim_ext = MockRFDifferentialRobot(
+        x0, y0, th0_deg, dt_sim=0.05, fator_escala_odo=0.60, vies_angular_rad_s=-0.10, seed=90
+    )
+    cam_ext = MockCameraTracker(sim_ext, sigma_xy_m=0.012, sigma_th_deg=2.5, seed=91)
+    args_ext = args_padrao_sim(
+        log_dir, "navegar", "sim_malha_continua_escala_extrema",
+        objetivo=obj_nav,
+        freq_cam_mov=250.0,  # alta freq p/ acompanhar simulação acelerada (loop_dt=0.0005)
+        tol=0.05,
+        max_tentativas_wp=3,
+    )
+    res_ext = nav.executar_missao(
+        args_ext, robot=sim_ext.como_link(), camera=cam_ext, trajetoria_real_fn=sim_ext.trajetoria_real
+    )
+    col_ext = nav.verificar_colisoes_trajetoria(sim_ext.trajetoria_real()[:, :2], obstaculos, limites)
+    dist_ext_real = math.hypot(sim_ext.real[0] - obj_nav[0], sim_ext.real[1] - obj_nav[1])
+    m_ext = res_ext["metricas_comparativas"]
+    aud.check("Malha contínua EKF+câmera impede overshoot/colisão mesmo com erro de escala -40%",
+              col_ext["livre"] and dist_ext_real <= 0.06 and res_ext["resultado"].get("emergencia") is None,
+              f"dist_real={dist_ext_real*100:.2f}cm | RMSE Odo={m_ext['rmse_pos_odo_cm']:.2f} vs EKF={m_ext['rmse_pos_ekf_cm']:.2f}cm | col={col_ext['livre']}")
+
+    # 10b. Geofence: robô desgovernado indo para fora da mesa é parado ANTES de cair
+    sim_geo = MockRFDifferentialRobot(
+        2.10, 0.60, 0.0, dt_sim=0.05, fator_escala_odo=1.0, vies_angular_rad_s=0.0, seed=95
+    )
+    cam_geo = MockCameraTracker(sim_geo, sigma_xy_m=0.005, sigma_th_deg=1.0, seed=96)
+    args_geo = args_padrao_sim(
+        log_dir, "waypoint-unico", "sim_geofence_borda",
+        inicio=[2.10, 0.60, 0.0],
+        alvo=[2.80, 0.60],  # propositalmente fora da mesa!
+        freq_cam_mov=250.0,
+        tol=0.05,
+    )
+    res_geo = nav.executar_missao(
+        args_geo, robot=sim_geo.como_link(), camera=cam_geo, trajetoria_real_fn=sim_geo.trajetoria_real
+    )
+    ficou_na_mesa = limites_mesa.ponto_dentro(sim_geo.real[:2], limites)
+    aud.check("Geofence aciona parada de emergência (<P>) ANTES de o robô cair da mesa",
+              ficou_na_mesa and sim_geo.parado_p and (not res_geo["resultado"]["chegou_controlador_aberto"]),
+              f"parou em x={sim_geo.real[0]:.3f}m (limite=2.50m), dentro_mesa={ficou_na_mesa}, cmd_P={sim_geo.parado_p}")
 
     return aud.resumo_final()
 

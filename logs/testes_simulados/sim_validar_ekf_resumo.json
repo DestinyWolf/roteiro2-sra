@@ -1,5 +1,6 @@
 {
   "modo": "validar-ekf",
+  "controlador": "posicao_rv",
   "pose_inicial": [
     1.92,
     0.48,
@@ -32,7 +33,7 @@
   "waypoints": [],
   "resultado": {
     "passos": 25,
-    "duracao_s": 0.001,
+    "duracao_s": 0.002,
     "sigma_inicial": [
       0.15,
       0.15,
