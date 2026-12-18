@@ -1,28 +1,29 @@
 {
   "modo": "waypoint-unico",
+  "usar_ekf": true,
   "controlador": "posicao_rv",
   "pose_inicial": [
-    0.2922,
-    0.5433,
-    27.06
+    0.2616,
+    0.5923,
+    2.88
   ],
   "pose_ekf_final": [
-    0.7234,
+    0.724,
     0.5455,
-    5.8558
+    11.8723
   ],
   "pose_odo_pura_final": [
-    0.7825,
-    0.6021,
-    30.39
+    0.7856,
+    0.6113,
+    37.58
   ],
   "sigma_final": [
-    0.01069,
-    0.01073,
-    3.31822
+    0.01074,
+    0.01078,
+    3.29397
   ],
   "estatisticas_ekf": {
-    "n_predicoes": 278,
+    "n_predicoes": 231,
     "n_correcoes": 3,
     "n_dropouts": 0,
     "n_outliers_rejeitados": 0,
@@ -44,64 +45,71 @@
       null
     ],
     "chegou_controlador_aberto": true,
-    "duracao_aberto_s": 0.211,
+    "duracao_aberto_s": 0.129,
     "pose_odometria_pura": [
-      0.7311,
-      0.5824,
-      -30.19
+      0.732,
+      0.5832,
+      -26.49
     ],
     "pose_ekf_antes_cam": [
-      0.7311,
-      0.5824,
-      -30.19
+      0.732,
+      0.5832,
+      -26.49
     ],
     "pose_camera": [
-      0.6844,
-      0.5417,
-      -39.3248
+      0.6811,
+      0.5352,
+      -39.0801
     ],
     "pose_ekf_apos_cam": [
-      0.6865,
-      0.542,
-      -38.9301
+      0.6832,
+      0.5352,
+      -38.3258
     ],
     "evento_camera": "corr",
-    "d_mahal": 0.8476,
-    "erro_estimacao_pos_odo_cm": 6.191,
-    "erro_estimacao_th_odo_deg": 9.135,
-    "erro_estimacao_pos_ekf_cm": 0.217,
-    "erro_estimacao_th_ekf_deg": 0.395,
-    "erro_fisico_alvo_antes_correcao_cm": 6.81,
+    "d_mahal": 1.0378,
+    "erro_estimacao_pos_odo_cm": 7.0,
+    "erro_estimacao_th_odo_deg": 12.59,
+    "erro_estimacao_pos_ekf_cm": 0.213,
+    "erro_estimacao_th_ekf_deg": 0.754,
+    "erro_fisico_alvo_antes_correcao_cm": 7.325,
     "correcao_fisica": {
       "tentativas_extras": 2,
       "pose_ekf_final": [
-        0.7234,
+        0.724,
         0.5455,
-        5.8558
+        11.8723
       ],
       "pose_camera_final": [
-        0.7239,
-        0.5441,
-        3.9723
+        0.7245,
+        0.544,
+        9.2111
       ],
-      "erro_fisico_alvo_final_cm": 3.056,
-      "dist_ekf_alvo_final_cm": 3.028,
+      "erro_fisico_alvo_final_cm": 3.008,
+      "dist_ekf_alvo_final_cm": 2.973,
       "erro_th_ekf_alvo_final_deg": null,
       "dentro_tolerancia": true
     },
-    "duracao_total_s": 0.337
+    "duracao_total_s": 0.244
   },
   "metricas_comparativas": {
     "n_medicoes_validas": 3,
-    "rmse_pos_odo_cm": 7.732,
-    "rmse_pos_ekf_cm": 0.67,
-    "erro_medio_pos_odo_cm": 7.661,
-    "erro_medio_pos_ekf_cm": 0.499,
-    "erro_final_pos_odo_cm": 8.241,
-    "erro_final_pos_ekf_cm": 0.148,
-    "rmse_th_odo_deg": 20.374,
-    "rmse_th_ekf_deg": 1.328,
-    "erro_final_th_odo_deg": 26.418,
-    "erro_final_th_ekf_deg": 1.883
+    "rmse_pos_odo_cm": 8.534,
+    "rmse_pos_ekf_cm": 0.658,
+    "erro_medio_pos_odo_cm": 8.47,
+    "erro_medio_pos_ekf_cm": 0.494,
+    "erro_final_pos_odo_cm": 9.084,
+    "erro_final_pos_ekf_cm": 0.16,
+    "rmse_th_odo_deg": 21.609,
+    "rmse_th_ekf_deg": 1.686,
+    "erro_final_th_odo_deg": 28.369,
+    "erro_final_th_ekf_deg": 2.661
+  },
+  "arquivos": {
+    "csv": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_waypoint_unico_passos.csv",
+    "json": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_waypoint_unico_resumo.json",
+    "png_mapa": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_waypoint_unico_mapa.png",
+    "png_erro_posicao": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_waypoint_unico_erro_posicao.png",
+    "png_erro_orientacao": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_waypoint_unico_erro_orientacao.png"
   }
 }

@@ -189,6 +189,7 @@ class NavConfig:
     comp_angular_graus: float = 0.0
     sincronizar_z_apos_correcao: bool = True
     # Malha fechada contínua durante deslocamento (evita overshoot e deriva entre waypoints)
+    usar_ekf: bool = True
     usar_camera_em_movimento: bool = True
     freq_cam_mov_hz: float = 4.0
     controlar_com_ekf: bool = True
@@ -840,6 +841,7 @@ class RFRobotLink:
         self._keepalive_thread: Optional[threading.Thread] = None
         self.odom_count = 0
         self.odom_rejects = 0
+        self.ultima_odom: Optional[OdomRV] = None
 
         if usar_keepalive:
             self._keepalive_thread = threading.Thread(
@@ -1007,7 +1009,9 @@ class RFRobotLink:
                     self.odom_rejects += 1
                     continue
                 self.odom_count += 1
-                pacotes.append(self.robo_para_mesa(odom))
+                odom_mesa = self.robo_para_mesa(odom)
+                self.ultima_odom = odom_mesa
+                pacotes.append(odom_mesa)
         return pacotes
 
     def set_pose_e_sincronizar(
@@ -1098,12 +1102,20 @@ class ExperimentLogger:
         "alvo_x", "alvo_y",
     ]
 
-    def __init__(self, modo: str, log_dir: str = "logs", prefixo: Optional[str] = None):
+    def __init__(
+        self,
+        modo: str,
+        log_dir: str = "logs",
+        prefixo: Optional[str] = None,
+        usar_ekf: bool = True,
+    ):
         self.modo = modo
+        self.usar_ekf = bool(usar_ekf)
         self.log_dir = log_dir if os.path.isabs(log_dir) else os.path.join(AQUI, log_dir)
         os.makedirs(self.log_dir, exist_ok=True)
         ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.prefixo = prefixo or f"{modo}_{ts}"
+        sufixo = "" if self.usar_ekf else "_sem_ekf"
+        self.prefixo = prefixo or f"{modo}{sufixo}_{ts}"
         self.t0 = time.monotonic()
         self.registros: List[Dict[str, Any]] = []
 
@@ -1182,30 +1194,37 @@ class ExperimentLogger:
         waypoints: Optional[Sequence[Tuple[float, float, Optional[float]]]] = None,
         expandidos: Optional[List[np.ndarray]] = None,
         trajetoria_real: Optional[np.ndarray] = None,
-    ) -> str:
-        caminho = os.path.join(self.log_dir, f"{self.prefixo}_grafico.png")
+    ) -> Dict[str, str]:
+        caminhos = {
+            "mapa": os.path.join(self.log_dir, f"{self.prefixo}_mapa.png"),
+            "erro_posicao": os.path.join(self.log_dir, f"{self.prefixo}_erro_posicao.png"),
+            "erro_orientacao": os.path.join(self.log_dir, f"{self.prefixo}_erro_orientacao.png"),
+        }
         try:
             self._plotar_matplotlib(
-                caminho, obstaculos, limites, waypoints, expandidos, trajetoria_real
+                caminhos, obstaculos, limites, waypoints, expandidos, trajetoria_real
             )
         except ImportError:
             self._plotar_opencv(
-                caminho, obstaculos, limites, waypoints, expandidos, trajetoria_real
+                caminhos, obstaculos, limites, waypoints, expandidos, trajetoria_real
             )
-        return caminho
+        return caminhos
 
     def _extrair_series(self) -> Dict[str, Any]:
         ts = np.array([r["t_s"] for r in self.registros], dtype=float)
         odo = np.array([[r["odo_x"], r["odo_y"], r["odo_th_deg"]] for r in self.registros], dtype=float)
         ekf = np.array([[r["ekf_x"], r["ekf_y"], r["ekf_th_deg"]] for r in self.registros], dtype=float)
         sig = np.array([[r["sigma_x"], r["sigma_y"], r["sigma_th_deg"]] for r in self.registros], dtype=float)
-        cam_ok = [r for r in self.registros if r["cam_x"] is not None and r["evento"] in ("corr", "sequestro_recuperado")]
+        cam_ok = [
+            r for r in self.registros
+            if r["cam_x"] is not None and r["evento"] in ("corr", "sequestro_recuperado", "cam_ref")
+        ]
         cam_out = [r for r in self.registros if r["cam_x"] is not None and r["evento"] == "outlier"]
         return {"t": ts, "odo": odo, "ekf": ekf, "sig": sig, "cam_ok": cam_ok, "cam_out": cam_out}
 
     def _plotar_matplotlib(
         self,
-        caminho: str,
+        caminhos: Dict[str, str],
         obstaculos: Optional[List[np.ndarray]],
         limites: Optional[Dict[str, Any]],
         waypoints: Optional[Sequence[Tuple[float, float, Optional[float]]]],
@@ -1221,10 +1240,8 @@ class ExperimentLogger:
             return
         s = self._extrair_series()
 
-        fig = plt.figure(figsize=(15, 8))
-        gs = fig.add_gridspec(2, 3)
-        ax = fig.add_subplot(gs[:, :2])
-
+        # --- Figura 1: Mapa 2D da mesa e trajetórias ---
+        fig1, ax = plt.subplots(figsize=(7.5, 4.2))
         contorno = limites_mesa.contorno_de_limites(limites) if limites else None
         if contorno is not None:
             ax.add_patch(Polygon(contorno, closed=True, fill=False, edgecolor="k", lw=2, label="Mesa (fita)"))
@@ -1241,11 +1258,15 @@ class ExperimentLogger:
             ax.plot(wxy[:, 0], wxy[:, 1], "k--o", ms=5, lw=1.2, label="Waypoints")
         if trajetoria_real is not None and len(trajetoria_real) > 0:
             ax.plot(trajetoria_real[:, 0], trajetoria_real[:, 1], "g-", lw=2.2, label="Real (sim)")
-        ax.plot(s["odo"][:, 0], s["odo"][:, 1], color="tab:orange", lw=1.6, label="Odometria pura")
-        ax.plot(s["ekf"][:, 0], s["ekf"][:, 1], "b-", lw=1.8, label="EKF")
+        ax.plot(s["odo"][:, 0], s["odo"][:, 1], color="tab:orange", lw=1.8, label="Odometria pura")
+        if self.usar_ekf:
+            ax.plot(s["ekf"][:, 0], s["ekf"][:, 1], "b-", lw=2.0, label="EKF")
         if s["cam_ok"]:
             cxy = np.array([[r["cam_x"], r["cam_y"]] for r in s["cam_ok"]])
-            ax.plot(cxy[:, 0], cxy[:, 1], "g^", ms=6, label="Câmera (aceita)")
+            if self.usar_ekf:
+                ax.plot(cxy[:, 0], cxy[:, 1], "g^", ms=5.5, label="Câmera (aceita)")
+            else:
+                ax.plot(cxy[:, 0], cxy[:, 1], "g-^", lw=1.6, ms=5.0, label="Câmera (trajetória real)")
         if s["cam_out"]:
             oxy = np.array([[r["cam_x"], r["cam_y"]] for r in s["cam_out"]])
             ax.plot(oxy[:, 0], oxy[:, 1], "mx", ms=8, label="Câmera (outlier)")
@@ -1255,62 +1276,88 @@ class ExperimentLogger:
             ax.set_ylim(limites.get("y_min", 0.0), limites.get("y_max", 1.21))
         ax.set_aspect("equal")
         ax.grid(True, alpha=0.3)
-        ax.legend(loc="best", fontsize=8)
-        ax.set_xlabel("x [m]")
-        ax.set_ylabel("y [m]")
-        ax.set_title(f"Navegação EKF — modo: {self.modo}")
+        ax.legend(loc="best", fontsize=8.5, framealpha=0.88)
+        ax.set_xlabel("x [m]", fontsize=10)
+        ax.set_ylabel("y [m]", fontsize=10)
+        titulo_mapa = (
+            f"Navegação EKF — modo: {self.modo}"
+            if self.usar_ekf
+            else f"Navegação sem EKF (odometria pura) — modo: {self.modo}"
+        )
+        ax.set_title(titulo_mapa, fontsize=11)
+        ax.tick_params(labelsize=9)
+        fig1.tight_layout()
+        fig1.savefig(caminhos["mapa"], dpi=200, bbox_inches="tight")
+        plt.close(fig1)
 
-        ax2 = fig.add_subplot(gs[0, 2])
+        # --- Figura 2: Erro de posição & incerteza sigma_xy ---
+        fig2, ax2 = plt.subplots(figsize=(6.0, 3.8))
         if s["cam_ok"]:
             tc = [r["t_s"] for r in s["cam_ok"]]
             eo = [r["erro_pos_odo_m"] * 100.0 for r in s["cam_ok"]]
-            ee = [r["erro_pos_ekf_m"] * 100.0 for r in s["cam_ok"]]
-            ax2.plot(tc, eo, "-o", color="tab:orange", ms=4, label="Erro Odometria [cm]")
-            ax2.plot(tc, ee, "-s", color="b", ms=4, label="Erro EKF [cm]")
-        sig_xy_cm = np.hypot(s["sig"][:, 0], s["sig"][:, 1]) * 100.0
-        ax2.plot(s["t"], sig_xy_cm, "b--", alpha=0.6, label="σ_xy EKF [cm]")
-        ax2.set_title("Erro de posição & incerteza σ_xy")
-        ax2.set_ylabel("[cm]")
+            ax2.plot(tc, eo, "-o", color="tab:orange", ms=4, lw=1.6, label="Erro Odometria [cm]")
+            if self.usar_ekf:
+                ee = [r["erro_pos_ekf_m"] * 100.0 for r in s["cam_ok"]]
+                ax2.plot(tc, ee, "-s", color="b", ms=4, lw=1.6, label="Erro EKF [cm]")
+        if self.usar_ekf:
+            sig_xy_cm = np.hypot(s["sig"][:, 0], s["sig"][:, 1]) * 100.0
+            ax2.plot(s["t"], sig_xy_cm, "b--", alpha=0.65, lw=1.4, label="σ_xy EKF [cm]")
+            ax2.set_title("Erro de posição & incerteza σ_xy", fontsize=11)
+            ax2.set_ylabel("Erro / σ_xy [cm]", fontsize=10)
+        else:
+            ax2.set_title("Erro de posição — Odometria pura (sem EKF)", fontsize=11)
+            ax2.set_ylabel("Erro de posição [cm]", fontsize=10)
+        ax2.set_xlabel("t [s]", fontsize=10)
+        ax2.tick_params(labelsize=9)
         ax2.grid(True, alpha=0.3)
-        ax2.legend(fontsize=8)
+        ax2.legend(loc="best", fontsize=9, framealpha=0.88)
+        fig2.tight_layout()
+        fig2.savefig(caminhos["erro_posicao"], dpi=200, bbox_inches="tight")
+        plt.close(fig2)
 
-        ax3 = fig.add_subplot(gs[1, 2])
+        # --- Figura 3: Erro angular & incerteza sigma_theta ---
+        fig3, ax3 = plt.subplots(figsize=(6.0, 3.8))
         if s["cam_ok"]:
             tc = [r["t_s"] for r in s["cam_ok"]]
             eto = [r["erro_th_odo_deg"] for r in s["cam_ok"]]
-            ete = [r["erro_th_ekf_deg"] for r in s["cam_ok"]]
-            ax3.plot(tc, eto, "-o", color="tab:orange", ms=4, label="Erro θ Odometria [°]")
-            ax3.plot(tc, ete, "-s", color="b", ms=4, label="Erro θ EKF [°]")
-        ax3.plot(s["t"], s["sig"][:, 2], "b--", alpha=0.6, label="σ_θ EKF [°]")
-        ax3.set_title("Erro angular & incerteza σ_θ")
-        ax3.set_xlabel("t [s]")
-        ax3.set_ylabel("[°]")
+            ax3.plot(tc, eto, "-o", color="tab:orange", ms=4, lw=1.6, label="Erro θ Odometria [°]")
+            if self.usar_ekf:
+                ete = [r["erro_th_ekf_deg"] for r in s["cam_ok"]]
+                ax3.plot(tc, ete, "-s", color="b", ms=4, lw=1.6, label="Erro θ EKF [°]")
+        if self.usar_ekf:
+            ax3.plot(s["t"], s["sig"][:, 2], "b--", alpha=0.65, lw=1.4, label="σ_θ EKF [°]")
+            ax3.set_title("Erro angular & incerteza σ_θ", fontsize=11)
+            ax3.set_ylabel("Erro / σ_θ [°]", fontsize=10)
+        else:
+            ax3.set_title("Erro angular — Odometria pura (sem EKF)", fontsize=11)
+            ax3.set_ylabel("Erro angular [°]", fontsize=10)
+        ax3.set_xlabel("t [s]", fontsize=10)
+        ax3.tick_params(labelsize=9)
         ax3.grid(True, alpha=0.3)
-        ax3.legend(fontsize=8)
-
-        fig.tight_layout()
-        fig.savefig(caminho, dpi=120)
-        plt.close(fig)
+        ax3.legend(loc="best", fontsize=9, framealpha=0.88)
+        fig3.tight_layout()
+        fig3.savefig(caminhos["erro_orientacao"], dpi=200, bbox_inches="tight")
+        plt.close(fig3)
 
     def _plotar_opencv(
         self,
-        caminho: str,
+        caminhos: Dict[str, str],
         obstaculos: Optional[List[np.ndarray]],
         limites: Optional[Dict[str, Any]],
         waypoints: Optional[Sequence[Tuple[float, float, Optional[float]]]],
         expandidos: Optional[List[np.ndarray]],
         trajetoria_real: Optional[np.ndarray],
     ) -> None:
-        """Fallback OpenCV em painel duplo: mapa da mesa + evolução de erro/incerteza."""
+        """Fallback OpenCV gerando 3 imagens separadas: mapa, erro de posição e erro angular."""
         if not self.registros:
             return
         s = self._extrair_series()
 
-        W, H = 1440, 760
-        img = np.full((H, W, 3), 250, dtype=np.uint8)
+        # --- Figura 1: Mapa 2D da mesa ---
+        W_map, H_map = 1100, 620
+        img_map = np.full((H_map, W_map, 3), 250, dtype=np.uint8)
 
-        # Painel esquerdo: mapa 2D da mesa
-        map_x0, map_y0, map_w, map_h = 55, 65, 900, 460
+        map_x0, map_y0, map_w, map_h = 70, 58, 980, 470
         x_min = float((limites or {}).get("x_min", 0.0))
         x_max = float((limites or {}).get("x_max", 2.5))
         y_min = float((limites or {}).get("y_min", 0.0))
@@ -1327,85 +1374,102 @@ class ExperimentLogger:
             py = np.round(oy_px + h_box - (arr[:, 1] - y_min) * escala).astype(np.int32)
             return np.column_stack([px, py])
 
-        cv2.rectangle(img, (ox_px, oy_px), (ox_px + w_box, oy_px + h_box), (210, 210, 210), 1)
-        # Grade métrica a cada 0.5 m
+        cv2.rectangle(img_map, (ox_px, oy_px), (ox_px + w_box, oy_px + h_box), (210, 210, 210), 1)
         gx = math.ceil(x_min * 2) / 2.0
         while gx <= x_max + 1e-6:
             p1 = m2px(np.array([[gx, y_min]]))[0]
             p2 = m2px(np.array([[gx, y_max]]))[0]
-            cv2.line(img, tuple(p1), tuple(p2), (235, 235, 235), 1)
-            cv2.putText(img, f"{gx:.1f}", (p1[0] - 12, oy_px + h_box + 18),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.4, (90, 90, 90), 1, cv2.LINE_AA)
+            cv2.line(img_map, tuple(p1), tuple(p2), (235, 235, 235), 1)
+            cv2.putText(img_map, f"{gx:.1f}", (p1[0] - 12, oy_px + h_box + 20),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.45, (80, 80, 80), 1, cv2.LINE_AA)
             gx += 0.5
         gy = math.ceil(y_min * 2) / 2.0
         while gy <= y_max + 1e-6:
             p1 = m2px(np.array([[x_min, gy]]))[0]
             p2 = m2px(np.array([[x_max, gy]]))[0]
-            cv2.line(img, tuple(p1), tuple(p2), (235, 235, 235), 1)
-            cv2.putText(img, f"{gy:.1f}", (ox_px - 36, p1[1] + 4),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.4, (90, 90, 90), 1, cv2.LINE_AA)
+            cv2.line(img_map, tuple(p1), tuple(p2), (235, 235, 235), 1)
+            cv2.putText(img_map, f"{gy:.1f}", (ox_px - 40, p1[1] + 5),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.45, (80, 80, 80), 1, cv2.LINE_AA)
             gy += 0.5
 
         if expandidos:
             for pol in expandidos:
                 pts = m2px(pol)
-                cv2.fillPoly(img, [pts], (230, 230, 245))
-                cv2.polylines(img, [pts], True, (110, 110, 220), 1, cv2.LINE_AA)
+                cv2.fillPoly(img_map, [pts], (230, 230, 245))
+                cv2.polylines(img_map, [pts], True, (110, 110, 220), 1, cv2.LINE_AA)
         if obstaculos:
             for pol in obstaculos:
                 pts = m2px(pol)
-                cv2.fillPoly(img, [pts], (120, 120, 220))
-                cv2.polylines(img, [pts], True, (40, 40, 140), 2, cv2.LINE_AA)
+                cv2.fillPoly(img_map, [pts], (120, 120, 220))
+                cv2.polylines(img_map, [pts], True, (40, 40, 140), 2, cv2.LINE_AA)
         contorno = limites_mesa.contorno_de_limites(limites) if limites else None
         if contorno is not None:
-            cv2.polylines(img, [m2px(contorno)], True, (40, 40, 40), 2, cv2.LINE_AA)
+            cv2.polylines(img_map, [m2px(contorno)], True, (40, 40, 40), 2, cv2.LINE_AA)
 
         if waypoints and len(waypoints) >= 1:
             wpts = m2px(np.array([[w[0], w[1]] for w in waypoints], dtype=float))
             if len(wpts) >= 2:
-                cv2.polylines(img, [wpts], False, (90, 90, 90), 1, cv2.LINE_AA)
+                cv2.polylines(img_map, [wpts], False, (90, 90, 90), 1, cv2.LINE_AA)
             for p in wpts:
-                cv2.circle(img, tuple(p), 5, (60, 60, 60), 1, cv2.LINE_AA)
+                cv2.circle(img_map, tuple(p), 5, (60, 60, 60), 1, cv2.LINE_AA)
 
         if trajetoria_real is not None and len(trajetoria_real) >= 2:
-            cv2.polylines(img, [m2px(trajetoria_real[:, :2])], False, (40, 165, 40), 3, cv2.LINE_AA)
+            cv2.polylines(img_map, [m2px(trajetoria_real[:, :2])], False, (40, 165, 40), 3, cv2.LINE_AA)
         if len(s["odo"]) >= 2:
-            cv2.polylines(img, [m2px(s["odo"][:, :2])], False, (0, 140, 255), 2, cv2.LINE_AA)
-        if len(s["ekf"]) >= 2:
-            cv2.polylines(img, [m2px(s["ekf"][:, :2])], False, (210, 70, 20), 2, cv2.LINE_AA)
+            cv2.polylines(img_map, [m2px(s["odo"][:, :2])], False, (0, 140, 255), 2, cv2.LINE_AA)
+        if self.usar_ekf and len(s["ekf"]) >= 2:
+            cv2.polylines(img_map, [m2px(s["ekf"][:, :2])], False, (210, 70, 20), 2, cv2.LINE_AA)
 
+        if not self.usar_ekf and len(s["cam_ok"]) >= 2:
+            cam_pts = np.array([[r["cam_x"], r["cam_y"]] for r in s["cam_ok"]], dtype=float)
+            cv2.polylines(img_map, [m2px(cam_pts)], False, (0, 150, 0), 2, cv2.LINE_AA)
         for r in s["cam_ok"]:
             p = m2px(np.array([[r["cam_x"], r["cam_y"]]]))[0]
-            cv2.drawMarker(img, tuple(p), (0, 150, 0), cv2.MARKER_TRIANGLE_UP, 9, 2)
+            cv2.drawMarker(img_map, tuple(p), (0, 150, 0), cv2.MARKER_TRIANGLE_UP, 9, 2)
         for r in s["cam_out"]:
             p = m2px(np.array([[r["cam_x"], r["cam_y"]]]))[0]
-            cv2.drawMarker(img, tuple(p), (180, 0, 180), cv2.MARKER_TILTED_CROSS, 10, 2)
+            cv2.drawMarker(img_map, tuple(p), (180, 0, 180), cv2.MARKER_TILTED_CROSS, 10, 2)
 
-        cv2.putText(img, f"Navegacao EKF - modo: {self.modo} (x [m] vs y [m])", (map_x0, 35),
+        titulo_cv = (
+            f"Navegacao EKF - modo: {self.modo} (x [m] vs y [m])"
+            if self.usar_ekf
+            else f"Navegacao sem EKF (odometria pura) - modo: {self.modo}"
+        )
+        cv2.putText(img_map, titulo_cv, (ox_px, 34),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.72, (25, 25, 25), 2, cv2.LINE_AA)
 
-        # Legenda abaixo do mapa
-        leg_y = oy_px + h_box + 55
-        itens = [
-            ((40, 165, 40), "Real (sim)"),
-            ((0, 140, 255), "Odometria pura"),
-            ((210, 70, 20), "EKF"),
-            ((0, 150, 0), "Camera (aceita)"),
-            ((180, 0, 180), "Camera (outlier)"),
-            ((60, 60, 60), "Waypoints"),
-        ]
-        lx = map_x0
+        leg_y = oy_px + h_box + 56
+        if self.usar_ekf:
+            itens = [
+                ((40, 165, 40), "Real (sim)"),
+                ((0, 140, 255), "Odometria pura"),
+                ((210, 70, 20), "EKF"),
+                ((0, 150, 0), "Camera (aceita)"),
+                ((180, 0, 180), "Camera (outlier)"),
+                ((60, 60, 60), "Waypoints"),
+            ]
+        else:
+            itens = [
+                ((0, 140, 255), "Odometria pura"),
+                ((0, 150, 0), "Camera (real)"),
+                ((60, 60, 60), "Waypoints"),
+            ]
+        lx = ox_px
         for cor, rotulo in itens:
-            cv2.line(img, (lx, leg_y - 5), (lx + 24, leg_y - 5), cor, 3)
-            cv2.putText(img, rotulo, (lx + 30, leg_y),
+            cv2.line(img_map, (lx, leg_y - 5), (lx + 24, leg_y - 5), cor, 3)
+            cv2.putText(img_map, rotulo, (lx + 30, leg_y),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.48, (30, 30, 30), 1, cv2.LINE_AA)
-            lx += 145
+            lx += 160
+        cv2.imwrite(caminhos["mapa"], img_map)
 
-        # Painel direito superior: erro de posição e sigma_xy [cm]
-        def desenhar_serie(x0, y0, pw, ph, titulo, unidade, series):
-            cv2.rectangle(img, (x0, y0), (x0 + pw, y0 + ph), (200, 200, 200), 1)
-            cv2.putText(img, titulo, (x0, y0 - 10),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, (30, 30, 30), 1, cv2.LINE_AA)
+        # --- Figuras 2 e 3: Séries temporais independentes ---
+        def salvar_serie_isolada(caminho_out: str, titulo: str, unidade: str, series) -> None:
+            W_s, H_s = 860, 540
+            canvas = np.full((H_s, W_s, 3), 250, dtype=np.uint8)
+            x0, y0, pw, ph = 85, 62, 730, 410
+            cv2.rectangle(canvas, (x0, y0), (x0 + pw, y0 + ph), (200, 200, 200), 1)
+            cv2.putText(canvas, titulo, (x0, 36),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.72, (25, 25, 25), 2, cv2.LINE_AA)
             all_t = np.concatenate([t for t, _, _, _ in series if len(t) > 0]) if series else np.array([0.0, 1.0])
             all_y = np.concatenate([y for _, y, _, _ in series if len(y) > 0]) if series else np.array([0.0, 1.0])
             t_min = float(np.min(all_t)) if len(all_t) else 0.0
@@ -1416,57 +1480,72 @@ class ExperimentLogger:
             for k in range(5):
                 frac = k / 4.0
                 yy = int(round(y0 + ph - frac * ph))
-                cv2.line(img, (x0, yy), (x0 + pw, yy), (238, 238, 238), 1)
+                cv2.line(canvas, (x0, yy), (x0 + pw, yy), (236, 236, 236), 1)
                 val = y_lo + frac * (y_hi - y_lo)
-                cv2.putText(img, f"{val:.1f}", (x0 - 44, yy + 4),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.38, (90, 90, 90), 1, cv2.LINE_AA)
+                cv2.putText(canvas, f"{val:.1f}", (x0 - 54, yy + 5),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.48, (80, 80, 80), 1, cv2.LINE_AA)
 
-            ly = y0 + 18
+            for k in range(5):
+                frac = k / 4.0
+                xx = int(round(x0 + frac * pw))
+                cv2.line(canvas, (xx, y0), (xx, y0 + ph), (236, 236, 236), 1)
+                t_val = t_min + frac * (t_max - t_min)
+                cv2.putText(canvas, f"{t_val:.1f}", (xx - 16, y0 + ph + 22),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.45, (80, 80, 80), 1, cv2.LINE_AA)
+
+            ly = y0 + 24
             for t_arr, y_arr, cor, rot in series:
                 if len(t_arr) >= 2:
                     pts = np.column_stack([
                         np.round(x0 + (t_arr - t_min) / (t_max - t_min) * pw).astype(np.int32),
                         np.round(y0 + ph - np.clip((y_arr - y_lo) / (y_hi - y_lo), 0.0, 1.0) * ph).astype(np.int32),
                     ])
-                    cv2.polylines(img, [pts], False, cor, 2, cv2.LINE_AA)
+                    cv2.polylines(canvas, [pts], False, cor, 2, cv2.LINE_AA)
                 elif len(t_arr) == 1:
                     px = int(round(x0 + (t_arr[0] - t_min) / (t_max - t_min) * pw))
                     py = int(round(y0 + ph - np.clip((y_arr[0] - y_lo) / (y_hi - y_lo), 0.0, 1.0) * ph))
-                    cv2.circle(img, (px, py), 4, cor, -1)
-                cv2.putText(img, rot, (x0 + 8, ly),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.42, cor, 1, cv2.LINE_AA)
-                ly += 16
-            cv2.putText(img, f"t: {t_min:.1f}s .. {t_max:.1f}s ({unidade})", (x0, y0 + ph + 18),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.4, (80, 80, 80), 1, cv2.LINE_AA)
+                    cv2.circle(canvas, (px, py), 5, cor, -1)
+                cv2.line(canvas, (x0 + 12, ly - 5), (x0 + 36, ly - 5), cor, 3)
+                cv2.putText(canvas, rot, (x0 + 44, ly),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.50, (30, 30, 30), 1, cv2.LINE_AA)
+                ly += 22
+
+            cv2.putText(canvas, f"t [s] ({unidade})", (x0 + pw // 2 - 45, y0 + ph + 48),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.52, (60, 60, 60), 1, cv2.LINE_AA)
+            cv2.imwrite(caminho_out, canvas)
 
         tc = np.array([r["t_s"] for r in s["cam_ok"]], dtype=float)
         eo = np.array([r["erro_pos_odo_m"] * 100.0 for r in s["cam_ok"]], dtype=float)
         ee = np.array([r["erro_pos_ekf_m"] * 100.0 for r in s["cam_ok"]], dtype=float)
         sig_xy = np.hypot(s["sig"][:, 0], s["sig"][:, 1]) * 100.0
 
-        desenhar_serie(
-            1020, 75, 380, 260,
-            "Erro de posicao & sigma_xy [cm]", "cm",
-            [
-                (tc, eo, (0, 140, 255), "Odometria [cm]"),
-                (tc, ee, (210, 70, 20), "EKF [cm]"),
-                (s["t"], sig_xy, (140, 140, 140), "sigma_xy [cm]"),
-            ],
-        )
+        if self.usar_ekf:
+            series_pos = [
+                (tc, eo, (0, 140, 255), "Erro Odometria [cm]"),
+                (tc, ee, (210, 70, 20), "Erro EKF [cm]"),
+                (s["t"], sig_xy, (140, 140, 140), "sigma_xy EKF [cm]"),
+            ]
+            tit_pos = "Erro de posicao & sigma_xy [cm]"
+        else:
+            series_pos = [(tc, eo, (0, 140, 255), "Erro Odometria [cm]")]
+            tit_pos = "Erro de posicao - Odometria pura [cm]"
+
+        salvar_serie_isolada(caminhos["erro_posicao"], tit_pos, "cm", series_pos)
 
         eto = np.array([r["erro_th_odo_deg"] for r in s["cam_ok"]], dtype=float)
         ete = np.array([r["erro_th_ekf_deg"] for r in s["cam_ok"]], dtype=float)
-        desenhar_serie(
-            1020, 415, 380, 260,
-            "Erro de orientacao & sigma_th [deg]", "deg",
-            [
-                (tc, eto, (0, 140, 255), "Odometria [deg]"),
-                (tc, ete, (210, 70, 20), "EKF [deg]"),
-                (s["t"], s["sig"][:, 2], (140, 140, 140), "sigma_th [deg]"),
-            ],
-        )
+        if self.usar_ekf:
+            series_ori = [
+                (tc, eto, (0, 140, 255), "Erro theta Odometria [deg]"),
+                (tc, ete, (210, 70, 20), "Erro theta EKF [deg]"),
+                (s["t"], s["sig"][:, 2], (140, 140, 140), "sigma_th EKF [deg]"),
+            ]
+            tit_ori = "Erro de orientacao & sigma_th [deg]"
+        else:
+            series_ori = [(tc, eto, (0, 140, 255), "Erro theta Odometria [deg]")]
+            tit_ori = "Erro de orientacao - Odometria pura [deg]"
 
-        cv2.imwrite(caminho, img)
+        salvar_serie_isolada(caminhos["erro_orientacao"], tit_ori, "deg", series_ori)
 
 
 # ==============================================================================
@@ -2195,7 +2274,7 @@ class NavegadorEKF:
         last_odom_t = t0
         last_cam_t = t0
         next_tick = time.perf_counter()
-        ultima_odom: Optional[OdomRV] = None
+        ultima_odom: Optional[OdomRV] = getattr(self.robot, "ultima_odom", None)
         passo_log = 0
 
         cam_em_mov = (
@@ -2212,6 +2291,7 @@ class NavegadorEKF:
             gt.ponto_dentro_poligono(np.array([ex0, ey0], dtype=float), o) for o in self._obs_emergencia
         )
         dist_min_alvo = math.hypot(wx - ex0, wy - ey0)
+        ultima_cam_xy: Optional[Tuple[float, float]] = None
         self.motivo_emergencia = None
 
         try:
@@ -2236,47 +2316,70 @@ class NavegadorEKF:
                 elif (agora_m - last_odom_t) > cfg.odom_watchdog_s:
                     self.robot.stop()
                     continue
+                elif ultima_odom is not None:
+                    # Reusa a última odometria válida dentro da janela do watchdog
+                    # (evita travar início de waypoint sem <Z> prévio, ex.: --sem-ekf / dropout)
+                    odom = ultima_odom
                 else:
                     continue
 
-                # Correção EKF contínua pela câmera durante o movimento (evita overshoot e deriva)
+                # Leitura periódica da câmera durante o movimento:
+                # - Com EKF ativo: aplica correção EKF contínua (evita overshoot e deriva)
+                # - Sem EKF (--sem-ekf): registra câmera apenas como ground truth p/ gráficos de erro
                 if cam_em_mov and self.camera is not None and (agora_m - last_cam_t) >= periodo_cam:
                     last_cam_t = agora_m
                     pose_cam = self._ler_camera_uma_vez(descartar_frames=1)
                     if pose_cam is not None:
-                        # Durante giro no lugar (GIRAR), a telemetria <O,...> pode atrasar ~0.5-0.8s
-                        # em relação à câmera real: se (x,y) da câmera concorda (<12cm), evita que
-                        # sigma_th subestimado rejeite o ângulo real e cause oscilação esquerda-direita.
-                        if (
-                            getattr(self.ctrl, "fase", "") == "GIRAR"
-                            and math.hypot(pose_cam[0] - self.tracker.mu[0], pose_cam[1] - self.tracker.mu[1]) < 0.12
-                        ):
-                            min_var_th = math.radians(15.0) ** 2
-                            if self.tracker.sigma[2, 2] < min_var_th:
-                                self.tracker.sigma[2, 2] = min_var_th
-                        res_mov = self.tracker.corrigir_camera(pose_cam)
-                        self.logger.registrar(
-                            self.tracker,
-                            evento=res_mov.evento,
-                            wp_idx=wp_idx,
-                            tentativa=tentativa,
-                            pose_cam=res_mov.pose_cam,
-                            d_mahal=res_mov.d_mahal,
-                            alvo_xy=(wx, wy),
-                        )
+                        ultima_cam_xy = (pose_cam[0], pose_cam[1])
+                        if self.nav_cfg.usar_ekf:
+                            # Durante giro no lugar (GIRAR), a telemetria <O,...> pode atrasar ~0.5-0.8s
+                            # em relação à câmera real: se (x,y) da câmera concorda (<12cm), evita que
+                            # sigma_th subestimado rejeite o ângulo real e cause oscilação esquerda-direita.
+                            if (
+                                getattr(self.ctrl, "fase", "") == "GIRAR"
+                                and math.hypot(pose_cam[0] - self.tracker.mu[0], pose_cam[1] - self.tracker.mu[1]) < 0.12
+                            ):
+                                min_var_th = math.radians(15.0) ** 2
+                                if self.tracker.sigma[2, 2] < min_var_th:
+                                    self.tracker.sigma[2, 2] = min_var_th
+                            res_mov = self.tracker.corrigir_camera(pose_cam)
+                            self.logger.registrar(
+                                self.tracker,
+                                evento=res_mov.evento,
+                                wp_idx=wp_idx,
+                                tentativa=tentativa,
+                                pose_cam=res_mov.pose_cam,
+                                d_mahal=res_mov.d_mahal,
+                                alvo_xy=(wx, wy),
+                            )
+                        else:
+                            self.logger.registrar(
+                                self.tracker,
+                                evento="cam_ref",
+                                wp_idx=wp_idx,
+                                tentativa=tentativa,
+                                pose_cam=pose_cam,
+                                d_mahal=None,
+                                alvo_xy=(wx, wy),
+                            )
 
-                # Pose usada para controle e geofence: EKF (fundido) quando ativo, ou odometria bruta
+                # Pose usada para geofence: EKF quando ativo; no modo --sem-ekf usa câmera real (se lida)
                 ex, ey, eth = self.tracker.pose_ekf_deg()
-                dist_atual = math.hypot(wx - ex, wy - ey)
+                if not self.nav_cfg.usar_ekf and ultima_cam_xy is not None:
+                    gx_geo, gy_geo = ultima_cam_xy
+                else:
+                    gx_geo, gy_geo = ex, ey
+
+                dist_atual = math.hypot(wx - gx_geo, wy - gy_geo)
                 if dist_atual < dist_min_alvo:
                     dist_min_alvo = dist_atual
 
                 if not estava_dentro_borda_segura and self._limites_emergencia is not None:
-                    if limites_mesa.ponto_dentro([ex, ey], self._limites_emergencia):
+                    if limites_mesa.ponto_dentro([gx_geo, gy_geo], self._limites_emergencia):
                         estava_dentro_borda_segura = True
 
                 motivo = self._verificar_geofence(
-                    ex, ey, estava_dentro_borda_segura, estava_fora_obs, dist_atual, dist_min_alvo
+                    gx_geo, gy_geo, estava_dentro_borda_segura, estava_fora_obs, dist_atual, dist_min_alvo
                 )
                 if motivo is not None:
                     self.robot.stop()
@@ -2292,7 +2395,7 @@ class NavegadorEKF:
                         print(f"  [EMERGÊNCIA] Parada imediata (<P>): {motivo}")
                     return False, ultima_odom, time.monotonic() - t0
 
-                if self.nav_cfg.controlar_com_ekf and cam_em_mov:
+                if self.nav_cfg.usar_ekf and self.nav_cfg.controlar_com_ekf and cam_em_mov:
                     pose_ctrl = OdomRV(ex, ey, eth, odom.v, odom.w, odom.t_ms)
                 else:
                     pose_ctrl = odom
@@ -2328,8 +2431,29 @@ class NavegadorEKF:
             time.sleep(min(0.01, max(0.0, t_fim - time.monotonic())))
         self._consumir_odometria_pendente(wp_idx, tentativa, alvo_xy, registrar=True)
 
-        # Leitura da câmera fixa superior e correção EKF
+        # Leitura da câmera fixa superior
         pose_cam = self._ler_camera_com_tentativas()
+        if not self.nav_cfg.usar_ekf:
+            evento = "cam_ref" if pose_cam is not None else "dropout"
+            self.logger.registrar(
+                self.tracker,
+                evento=evento,
+                wp_idx=wp_idx,
+                tentativa=tentativa,
+                pose_cam=pose_cam,
+                d_mahal=None,
+                alvo_xy=alvo_xy,
+            )
+            return ResultadoCorrecao(
+                aceita=False,
+                evento=evento,
+                d_mahal=None,
+                pose_cam=pose_cam,
+                mu_antes=self.tracker.mu.copy(),
+                mu_depois=self.tracker.mu.copy(),
+                sigma_diag_sqrt=np.sqrt(np.maximum(np.diag(self.tracker.sigma), 0.0)),
+            )
+
         res = self.tracker.corrigir_camera(pose_cam)
 
         self.logger.registrar(
@@ -2384,7 +2508,8 @@ class NavegadorEKF:
         alcancado = False
         dist_final = float("inf")
 
-        for tentativa in range(1, self.nav_cfg.max_tentativas_wp + 1):
+        max_tent = self.nav_cfg.max_tentativas_wp if self.nav_cfg.usar_ekf else 1
+        for tentativa in range(1, max_tent + 1):
             chegou_ctrl, _, dur_s = self.ir_para_waypoint_aberto(
                 wx, wy, wth_deg, wp_idx=wp_idx, tentativa=tentativa
             )
@@ -2402,10 +2527,13 @@ class NavegadorEKF:
             res = self.estabilizar_e_corrigir_ekf(
                 wp_idx=wp_idx, tentativa=tentativa, alvo_xy=(wx, wy)
             )
-            x_ekf, y_ekf, th_ekf_deg = self.tracker.pose_ekf_deg()
-            dist_final = math.hypot(x_ekf - wx, y_ekf - wy)
+            if self.nav_cfg.usar_ekf:
+                x_est, y_est, th_est_deg = self.tracker.pose_ekf_deg()
+            else:
+                x_est, y_est, th_est_deg = self.tracker.pose_odo_pura_deg()
+            dist_final = math.hypot(x_est - wx, y_est - wy)
             erro_th_alvo = (
-                None if wth_deg is None else abs(rad_para_deg_norm(math.radians(th_ekf_deg - wth_deg)))
+                None if wth_deg is None else abs(rad_para_deg_norm(math.radians(th_est_deg - wth_deg)))
             )
 
             tentativas_info.append({
@@ -2414,19 +2542,37 @@ class NavegadorEKF:
                 "duracao_s": round(dur_s, 3),
                 "evento_cam": res.evento,
                 "d_mahal": None if res.d_mahal is None else round(res.d_mahal, 3),
-                "pose_ekf": [round(x_ekf, 4), round(y_ekf, 4), round(th_ekf_deg, 2)],
+                "pose_ekf": [round(x_est, 4), round(y_est, 4), round(th_est_deg, 2)],
                 "pose_cam": None if res.pose_cam is None else [round(v, 4) for v in res.pose_cam],
                 "dist_alvo_m": round(dist_final, 4),
             })
 
             if self.nav_cfg.verbose:
                 th_str = "livre" if wth_deg is None else f"{wth_deg:.1f}°"
-                print(
-                    f"  [WP {wp_idx:2d} | tent {tentativa}/{self.nav_cfg.max_tentativas_wp}] "
-                    f"alvo=({wx:.3f}, {wy:.3f}, {th_str}) | "
-                    f"EKF=({x_ekf:.3f}, {y_ekf:.3f}, {th_ekf_deg:+.1f}°) | "
-                    f"dist={dist_final*100:.2f} cm | cam={res.evento}"
-                )
+                if self.nav_cfg.usar_ekf:
+                    print(
+                        f"  [WP {wp_idx:2d} | tent {tentativa}/{max_tent}] "
+                        f"alvo=({wx:.3f}, {wy:.3f}, {th_str}) | "
+                        f"EKF=({x_est:.3f}, {y_est:.3f}, {th_est_deg:+.1f}°) | "
+                        f"dist={dist_final*100:.2f} cm | cam={res.evento}"
+                    )
+                else:
+                    cam_str = (
+                        "None"
+                        if res.pose_cam is None
+                        else f"({res.pose_cam[0]:.3f}, {res.pose_cam[1]:.3f}, {res.pose_cam[2]:+.1f}°) "
+                             f"| erro_real={math.hypot(res.pose_cam[0] - wx, res.pose_cam[1] - wy)*100:.2f} cm"
+                    )
+                    print(
+                        f"  [WP {wp_idx:2d} | sem EKF] "
+                        f"alvo=({wx:.3f}, {wy:.3f}, {th_str}) | "
+                        f"Odo=({x_est:.3f}, {y_est:.3f}, {th_est_deg:+.1f}°) | "
+                        f"Cam={cam_str}"
+                    )
+
+            if not self.nav_cfg.usar_ekf:
+                alcancado = bool(chegou_ctrl)
+                break
 
             ok_pos = dist_final <= self.nav_cfg.tol_m
             ok_th = (erro_th_alvo is None) or (erro_th_alvo <= self.nav_cfg.tol_th_deg)
@@ -2479,7 +2625,7 @@ def calcular_metricas_logs(registros: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Calcula métricas comparativas (Odometria Pura vs. EKF tendo a Câmera como referência)."""
     validos = [
         r for r in registros
-        if r["cam_x"] is not None and r["evento"] in ("corr", "sequestro_recuperado")
+        if r["cam_x"] is not None and r["evento"] in ("corr", "sequestro_recuperado", "cam_ref")
     ]
     if not validos:
         return {"n_medicoes_validas": 0}
@@ -2754,6 +2900,7 @@ def executar_missao(
         ekf_cfg.r_estacionario_xy = 0.002
         ekf_cfg.r_estacionario_th = math.radians(0.5)
 
+    usar_ekf = not getattr(args, "sem_ekf", False)
     nav_cfg = NavConfig(
         tol_m=args.tol,
         max_tentativas_wp=args.max_tentativas_wp,
@@ -2765,6 +2912,9 @@ def executar_missao(
         y_max_mesa_m=float(limites.get("y_max", 1.21)),
         fator_odometria=args.fator_odometria,
         comp_angular_graus=args.comp_angular_graus,
+        sincronizar_z_apos_correcao=usar_ekf,
+        usar_ekf=usar_ekf,
+        controlar_com_ekf=usar_ekf,
         usar_camera_em_movimento=not getattr(args, "sem_camera_em_movimento", False),
         freq_cam_mov_hz=float(getattr(args, "freq_cam_mov", 4.0)),
         usar_geofence=not getattr(args, "sem_geofence", False),
@@ -2784,7 +2934,9 @@ def executar_missao(
     )
 
     tracker = EKFTracker(x0, y0, th0_deg, cfg=ekf_cfg)
-    logger = ExperimentLogger(modo=args.modo, log_dir=args.log_dir, prefixo=args.prefixo_log)
+    logger = ExperimentLogger(
+        modo=args.modo, log_dir=args.log_dir, prefixo=args.prefixo_log, usar_ekf=usar_ekf
+    )
 
     # 5. Planejamento / definição de waypoints conforme o modo
     waypoints: List[Tuple[float, float, Optional[float]]] = []
@@ -3020,6 +3172,7 @@ def executar_missao(
 
     resumo = {
         "modo": args.modo,
+        "usar_ekf": bool(nav_cfg.usar_ekf),
         "controlador": ctrl_cfg.tipo,
         "pose_inicial": [round(x0, 4), round(y0, 4), round(th0_deg, 2)],
         "pose_ekf_final": [round(v, 4) for v in tracker.pose_ekf_deg()],
@@ -3040,18 +3193,32 @@ def executar_missao(
     }
 
     csv_path = logger.salvar_csv()
-    json_path = logger.salvar_json(resumo)
-    png_path = logger.salvar_grafico(
+    png_paths = logger.salvar_grafico(
         obstaculos=obstaculos,
         limites=limites,
         waypoints=waypoints,
         expandidos=expandidos,
         trajetoria_real=traj_real,
     )
-    resumo["arquivos"] = {"csv": csv_path, "json": json_path, "png": png_path}
+    resumo["arquivos"] = {
+        "csv": csv_path,
+        "json": os.path.join(logger.log_dir, f"{logger.prefixo}_resumo.json"),
+        "png_mapa": png_paths["mapa"],
+        "png_erro_posicao": png_paths["erro_posicao"],
+        "png_erro_orientacao": png_paths["erro_orientacao"],
+    }
+    json_path = logger.salvar_json(resumo)
+    resumo["arquivos"]["json"] = json_path
 
     if not args.silencioso:
-        print(f"\n[OK] Logs salvos:\n  CSV : {csv_path}\n  JSON: {json_path}\n  PNG : {png_path}")
+        print(
+            f"\n[OK] Logs salvos:\n"
+            f"  CSV           : {csv_path}\n"
+            f"  JSON          : {json_path}\n"
+            f"  PNG (mapa)    : {png_paths['mapa']}\n"
+            f"  PNG (pos.)    : {png_paths['erro_posicao']}\n"
+            f"  PNG (orient.) : {png_paths['erro_orientacao']}"
+        )
     return resumo
 
 
@@ -3115,7 +3282,7 @@ def criar_parser() -> argparse.ArgumentParser:
                     help="[trajetoria-fixa] CSV com waypoints (x,y ou x,y,th).")
     ap.add_argument("--comprimento", type=float, default=0.80,
                     help="[trajetoria-fixa] Comprimento aproximado da trajetória [m].")
-    ap.add_argument("--num-waypoints", type=int, default=6,
+    ap.add_argument("--num-waypoints", type=int, default=4,
                     help="[trajetoria-fixa] Número de waypoints gerados.")
 
     # Modo validar-ekf
@@ -3177,6 +3344,11 @@ def criar_parser() -> argparse.ArgumentParser:
                     help="Desativa parada de emergência por borda/obstáculo/fuga.")
 
     # EKF
+    ap.add_argument(
+        "--sem-ekf",
+        action="store_true",
+        help="Navega apenas por odometria pura (sem correção EKF nem <Z>), mantendo a câmera como referência p/ gráficos de erro.",
+    )
     ap.add_argument("--sigma0-xy", type=float, default=0.05, help="Desvio padrão inicial xy [m].")
     ap.add_argument("--sigma0-th", type=float, default=8.0, help="Desvio padrão inicial theta [°].")
     ap.add_argument("--sigma-cam-xy", type=float, default=0.015, help="Desvio padrão da câmera xy [m].")

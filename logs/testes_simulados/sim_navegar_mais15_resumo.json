@@ -1,29 +1,30 @@
 {
   "modo": "navegar",
+  "usar_ekf": true,
   "controlador": "posicao_rv",
   "pose_inicial": [
-    0.2922,
-    0.5433,
-    27.06
+    0.2616,
+    0.5923,
+    2.88
   ],
   "pose_ekf_final": [
-    1.9259,
-    0.8618,
-    62.5253
+    1.9315,
+    0.9119,
+    -32.0408
   ],
   "pose_odo_pura_final": [
-    1.3757,
-    1.3543,
-    153.75
+    1.3316,
+    1.7669,
+    71.98
   ],
   "sigma_final": [
-    0.01143,
-    0.0114,
-    3.61114
+    0.01131,
+    0.01136,
+    3.59586
   ],
   "estatisticas_ekf": {
-    "n_predicoes": 951,
-    "n_correcoes": 10,
+    "n_predicoes": 1045,
+    "n_correcoes": 11,
     "n_dropouts": 0,
     "n_outliers_rejeitados": 0,
     "n_sequestros_recuperados": 0,
@@ -32,16 +33,16 @@
   "planejamento": {
     "origem": "planejada",
     "inicio": [
-      0.2922,
-      0.5433,
-      27.06
+      0.2616,
+      0.5923,
+      2.88
     ],
     "objetivo": [
       1.95,
       0.9
     ],
-    "num_waypoints": 5,
-    "comprimento_m": 1.9037,
+    "num_waypoints": 7,
+    "comprimento_m": 1.9203,
     "colisao_cspace": {
       "livre": true,
       "segmentos_colisao": [],
@@ -58,22 +59,32 @@
   "waypoints": [
     [
       1.28,
-      0.5,
+      0.66,
       null
     ],
     [
-      1.36,
-      0.44000000000000006,
+      1.3800000000000001,
+      0.76,
       null
     ],
     [
-      1.58,
-      0.44000000000000006,
+      1.3800000000000001,
+      0.86,
       null
     ],
     [
-      1.82,
-      0.68,
+      1.4000000000000001,
+      0.9,
+      null
+    ],
+    [
+      1.4800000000000002,
+      0.98,
+      null
+    ],
+    [
+      1.86,
+      0.98,
       null
     ],
     [
@@ -83,246 +94,313 @@
     ]
   ],
   "resultado": {
-    "duracao_total_s": 1.088,
-    "waypoints_total": 5,
-    "waypoints_alcancados": 5,
+    "duracao_total_s": 1.103,
+    "waypoints_total": 7,
+    "waypoints_alcancados": 7,
     "emergencia": null,
     "detalhes_waypoints": [
       {
         "wp_idx": 1,
         "alvo": [
           1.28,
-          0.5,
+          0.66,
           null
         ],
         "alcancado": true,
-        "dist_final_m": 0.03671,
+        "dist_final_m": 0.03411,
         "tentativas": [
           {
             "tentativa": 1,
             "chegou_ctrl": true,
-            "duracao_s": 0.385,
+            "duracao_s": 0.175,
             "evento_cam": "corr",
-            "d_mahal": 1.075,
+            "d_mahal": 1.975,
             "pose_ekf": [
-              1.2319,
-              0.4635,
-              7.82
+              1.1485,
+              0.5774,
+              -42.45
             ],
             "pose_cam": [
-              1.2257,
-              0.4613,
-              7.5314
+              1.145,
+              0.578,
+              -44.0467
             ],
-            "dist_alvo_m": 0.0603
+            "dist_alvo_m": 0.1553
           },
           {
             "tentativa": 2,
             "chegou_ctrl": true,
-            "duracao_s": 0.071,
+            "duracao_s": 0.127,
             "evento_cam": "corr",
-            "d_mahal": 1.029,
+            "d_mahal": 1.237,
             "pose_ekf": [
-              1.2497,
-              0.4793,
-              28.99
+              1.2456,
+              0.607,
+              31.79
             ],
             "pose_cam": [
-              1.2423,
-              0.4815,
-              27.8824
+              1.2392,
+              0.6034,
+              31.2323
             ],
-            "dist_alvo_m": 0.0367
+            "dist_alvo_m": 0.0631
+          },
+          {
+            "tentativa": 3,
+            "chegou_ctrl": true,
+            "duracao_s": 0.058,
+            "evento_cam": "corr",
+            "d_mahal": 1.027,
+            "pose_ekf": [
+              1.2596,
+              0.6327,
+              48.96
+            ],
+            "pose_cam": [
+              1.2527,
+              0.6334,
+              47.6626
+            ],
+            "dist_alvo_m": 0.0341
           }
         ]
       },
       {
         "wp_idx": 2,
         "alvo": [
-          1.36,
-          0.44000000000000006,
+          1.3800000000000001,
+          0.76,
           null
         ],
         "alcancado": true,
-        "dist_final_m": 0.03015,
+        "dist_final_m": 0.04711,
         "tentativas": [
           {
             "tentativa": 1,
             "chegou_ctrl": true,
-            "duracao_s": 0.153,
+            "duracao_s": 0.057,
             "evento_cam": "corr",
-            "d_mahal": 0.515,
+            "d_mahal": 1.403,
             "pose_ekf": [
-              1.3325,
-              0.4525,
-              -37.17
+              1.3561,
+              0.7194,
+              38.41
             ],
             "pose_cam": [
-              1.3304,
-              0.4518,
-              -37.5502
+              1.3541,
+              0.7146,
+              36.4697
             ],
-            "dist_alvo_m": 0.0302
+            "dist_alvo_m": 0.0471
           }
         ]
       },
       {
         "wp_idx": 3,
         "alvo": [
-          1.58,
-          0.44000000000000006,
+          1.3800000000000001,
+          0.86,
           null
         ],
         "alcancado": true,
-        "dist_final_m": 0.03668,
+        "dist_final_m": 0.04244,
         "tentativas": [
           {
             "tentativa": 1,
             "chegou_ctrl": true,
-            "duracao_s": 0.12,
+            "duracao_s": 0.108,
             "evento_cam": "corr",
-            "d_mahal": 1.838,
+            "d_mahal": 1.558,
             "pose_ekf": [
-              1.5032,
-              0.4245,
-              1.91
+              1.3665,
+              0.8197,
+              79.21
             ],
             "pose_cam": [
-              1.4945,
-              0.4279,
-              0.4973
+              1.3578,
+              0.8171,
+              77.4937
             ],
-            "dist_alvo_m": 0.0784
-          },
-          {
-            "tentativa": 2,
-            "chegou_ctrl": true,
-            "duracao_s": 0.032,
-            "evento_cam": "corr",
-            "d_mahal": 1.152,
-            "pose_ekf": [
-              1.5513,
-              0.4172,
-              6.03
-            ],
-            "pose_cam": [
-              1.5503,
-              0.4128,
-              4.162
-            ],
-            "dist_alvo_m": 0.0367
+            "dist_alvo_m": 0.0424
           }
         ]
       },
       {
         "wp_idx": 4,
         "alvo": [
-          1.82,
-          0.68,
+          1.4000000000000001,
+          0.9,
           null
         ],
         "alcancado": true,
-        "dist_final_m": 0.02182,
+        "dist_final_m": 0.04522,
         "tentativas": [
           {
             "tentativa": 1,
             "chegou_ctrl": true,
-            "duracao_s": 0.135,
+            "duracao_s": 0.037,
             "evento_cam": "corr",
-            "d_mahal": 1.379,
+            "d_mahal": 1.61,
             "pose_ekf": [
-              1.7965,
-              0.6089,
-              49.76
+              1.3843,
+              0.8576,
+              64.26
             ],
             "pose_cam": [
-              1.7919,
-              0.607,
-              48.3799
+              1.3839,
+              0.8483,
+              61.9505
             ],
-            "dist_alvo_m": 0.0748
-          },
-          {
-            "tentativa": 2,
-            "chegou_ctrl": true,
-            "duracao_s": 0.058,
-            "evento_cam": "corr",
-            "d_mahal": 1.024,
-            "pose_ekf": [
-              1.8216,
-              0.6582,
-              63.82
-            ],
-            "pose_cam": [
-              1.8222,
-              0.663,
-              62.3447
-            ],
-            "dist_alvo_m": 0.0218
+            "dist_alvo_m": 0.0452
           }
         ]
       },
       {
         "wp_idx": 5,
         "alvo": [
+          1.4800000000000002,
+          0.98,
+          null
+        ],
+        "alcancado": true,
+        "dist_final_m": 0.04026,
+        "tentativas": [
+          {
+            "tentativa": 1,
+            "chegou_ctrl": true,
+            "duracao_s": 0.087,
+            "evento_cam": "corr",
+            "d_mahal": 0.78,
+            "pose_ekf": [
+              1.45,
+              0.9532,
+              34.09
+            ],
+            "pose_cam": [
+              1.4482,
+              0.9493,
+              33.4578
+            ],
+            "dist_alvo_m": 0.0403
+          }
+        ]
+      },
+      {
+        "wp_idx": 6,
+        "alvo": [
+          1.86,
+          0.98,
+          null
+        ],
+        "alcancado": true,
+        "dist_final_m": 0.03749,
+        "tentativas": [
+          {
+            "tentativa": 1,
+            "chegou_ctrl": true,
+            "duracao_s": 0.2,
+            "evento_cam": "corr",
+            "d_mahal": 1.726,
+            "pose_ekf": [
+              1.7963,
+              0.9779,
+              -47.79
+            ],
+            "pose_cam": [
+              1.7919,
+              0.9798,
+              -49.4658
+            ],
+            "dist_alvo_m": 0.0637
+          },
+          {
+            "tentativa": 2,
+            "chegou_ctrl": true,
+            "duracao_s": 0.089,
+            "evento_cam": "corr",
+            "d_mahal": 0.797,
+            "pose_ekf": [
+              1.823,
+              0.9739,
+              -7.62
+            ],
+            "pose_cam": [
+              1.8184,
+              0.9761,
+              -8.3887
+            ],
+            "dist_alvo_m": 0.0375
+          }
+        ]
+      },
+      {
+        "wp_idx": 7,
+        "alvo": [
           1.95,
           0.9,
           null
         ],
         "alcancado": true,
-        "dist_final_m": 0.04519,
+        "dist_final_m": 0.022,
         "tentativas": [
           {
             "tentativa": 1,
             "chegou_ctrl": true,
-            "duracao_s": 0.079,
+            "duracao_s": 0.117,
             "evento_cam": "corr",
-            "d_mahal": 1.853,
+            "d_mahal": 1.408,
             "pose_ekf": [
-              1.9304,
-              0.8522,
-              44.05
+              1.9008,
+              0.9216,
+              -46.05
             ],
             "pose_cam": [
-              1.9271,
-              0.8491,
-              41.2358
+              1.8913,
+              0.9224,
+              -46.4333
             ],
-            "dist_alvo_m": 0.0516
+            "dist_alvo_m": 0.0537
           },
           {
             "tentativa": 2,
             "chegou_ctrl": true,
-            "duracao_s": 0.053,
+            "duracao_s": 0.046,
             "evento_cam": "corr",
-            "d_mahal": 1.452,
+            "d_mahal": 1.045,
             "pose_ekf": [
-              1.9259,
-              0.8618,
-              62.53
+              1.9315,
+              0.9119,
+              -32.04
             ],
             "pose_cam": [
-              1.9139,
-              0.8544,
-              62.2018
+              1.9394,
+              0.9154,
+              -33.1809
             ],
-            "dist_alvo_m": 0.0452
+            "dist_alvo_m": 0.022
           }
         ]
       }
     ]
   },
   "metricas_comparativas": {
-    "n_medicoes_validas": 10,
-    "rmse_pos_odo_cm": 46.848,
-    "rmse_pos_ekf_cm": 0.704,
-    "erro_medio_pos_odo_cm": 41.668,
-    "erro_medio_pos_ekf_cm": 0.624,
-    "erro_final_pos_odo_cm": 73.452,
-    "erro_final_pos_ekf_cm": 1.412,
-    "rmse_th_odo_deg": 62.066,
-    "rmse_th_ekf_deg": 1.433,
-    "erro_final_th_odo_deg": 91.548,
-    "erro_final_th_ekf_deg": 0.324
+    "n_medicoes_validas": 11,
+    "rmse_pos_odo_cm": 59.538,
+    "rmse_pos_ekf_cm": 0.705,
+    "erro_medio_pos_odo_cm": 49.152,
+    "erro_medio_pos_ekf_cm": 0.673,
+    "erro_final_pos_odo_cm": 104.614,
+    "erro_final_pos_ekf_cm": 0.863,
+    "rmse_th_odo_deg": 71.484,
+    "rmse_th_ekf_deg": 1.409,
+    "erro_final_th_odo_deg": 105.161,
+    "erro_final_th_ekf_deg": 1.14
+  },
+  "arquivos": {
+    "csv": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_navegar_mais15_passos.csv",
+    "json": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_navegar_mais15_resumo.json",
+    "png_mapa": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_navegar_mais15_mapa.png",
+    "png_erro_posicao": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_navegar_mais15_erro_posicao.png",
+    "png_erro_orientacao": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_navegar_mais15_erro_orientacao.png"
   }
 }

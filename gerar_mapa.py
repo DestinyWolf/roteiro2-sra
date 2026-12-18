@@ -9,10 +9,10 @@ from dataclasses import dataclass
 from typing import List, Tuple, Optional, Dict
 import argparse
 
-# Tabuleiro de xadrez usado na calibração: 10 x 7 QUADRADOS, cada um com 2,5 cm de lado
+# Tabuleiro de xadrez usado na calibração: 10 x 7 QUADRADOS, cada um com 3 cm de lado
 # (logo 9 x 6 cantos internos).
 TABULEIRO_QUADRADOS = (10, 7)
-TABULEIRO_LADO_M = 0.025
+TABULEIRO_LADO_M = 0.03
 
 # Dimensões físicas reais da mesa delimitada pela fita preta (em metros)
 LARGURA_MESA_PADRAO_M = 2.50

@@ -539,9 +539,12 @@ def executar_auditoria() -> bool:
               and m_nav["rmse_pos_ekf_cm"] < m_nav["rmse_pos_odo_cm"]
               and m_nav["rmse_th_ekf_deg"] < m_nav["rmse_th_odo_deg"],
               f"dist_real={dist_obj_real*100:.2f}cm | RMSE pos Odo={m_nav['rmse_pos_odo_cm']:.2f} vs EKF={m_nav['rmse_pos_ekf_cm']:.2f}cm")
-    aud.check("Logs CSV, JSON e gráfico PNG gerados com sucesso",
-              all(os.path.exists(p) and os.path.getsize(p) > 0 for p in res_nav["arquivos"].values()),
-              f"png={os.path.basename(res_nav['arquivos']['png'])}")
+    aud.check("Logs CSV, JSON e 3 gráficos PNG gerados com sucesso",
+              all(os.path.exists(p) and os.path.getsize(p) > 0 for p in res_nav["arquivos"].values())
+              and all(k in res_nav["arquivos"] for k in ("png_mapa", "png_erro_posicao", "png_erro_orientacao")),
+              f"pngs={os.path.basename(res_nav['arquivos']['png_mapa'])}, "
+              f"{os.path.basename(res_nav['arquivos']['png_erro_posicao'])}, "
+              f"{os.path.basename(res_nav['arquivos']['png_erro_orientacao'])}")
     aud.tabela_metricas.append({
         "cenario": "navegar (+15% esc, viés)",
         "rmse_pos_odo_cm": m_nav["rmse_pos_odo_cm"],

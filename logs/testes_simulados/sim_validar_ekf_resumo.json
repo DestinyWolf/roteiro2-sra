@@ -1,5 +1,6 @@
 {
   "modo": "validar-ekf",
+  "usar_ekf": true,
   "controlador": "posicao_rv",
   "pose_inicial": [
     1.92,
@@ -33,7 +34,7 @@
   "waypoints": [],
   "resultado": {
     "passos": 25,
-    "duracao_s": 0.002,
+    "duracao_s": 0.001,
     "sigma_inicial": [
       0.15,
       0.15,
@@ -67,5 +68,12 @@
     "rmse_th_ekf_deg": 2.207,
     "erro_final_th_odo_deg": 22.898,
     "erro_final_th_ekf_deg": 3.584
+  },
+  "arquivos": {
+    "csv": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_validar_ekf_passos.csv",
+    "json": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_validar_ekf_resumo.json",
+    "png_mapa": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_validar_ekf_mapa.png",
+    "png_erro_posicao": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_validar_ekf_erro_posicao.png",
+    "png_erro_orientacao": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_validar_ekf_erro_orientacao.png"
   }
 }
