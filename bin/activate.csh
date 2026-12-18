@@ -9,18 +9,18 @@ alias deactivate 'test $?_OLD_VIRTUAL_PATH != 0 && setenv PATH "$_OLD_VIRTUAL_PA
 # Unset irrelevant variables.
 deactivate nondestructive
 
-setenv VIRTUAL_ENV /home/kake/Documentos/scripts-octave-sra-unidade-2
+setenv VIRTUAL_ENV /home/kake/Documents/roteiro2-sra
 
 set _OLD_VIRTUAL_PATH="$PATH"
 setenv PATH "$VIRTUAL_ENV/"bin":$PATH"
-setenv VIRTUAL_ENV_PROMPT scripts-octave-sra-unidade-2
+setenv VIRTUAL_ENV_PROMPT roteiro2-sra
 
 
 if ($?prompt) then
     set _OLD_VIRTUAL_PROMPT="$prompt"
 
     if (! "$?VIRTUAL_ENV_DISABLE_PROMPT") then
-        set prompt = "("scripts-octave-sra-unidade-2") $prompt:q"
+        set prompt = "("roteiro2-sra") $prompt:q"
     endif
 endif
 

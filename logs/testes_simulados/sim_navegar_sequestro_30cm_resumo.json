@@ -1,0 +1,406 @@
+{
+  "modo": "navegar",
+  "usar_ekf": true,
+  "controlador": "posicao_rv",
+  "pose_inicial": [
+    0.2616,
+    0.5923,
+    2.88
+  ],
+  "pose_ekf_final": [
+    1.9241,
+    0.9085,
+    -58.406
+  ],
+  "pose_odo_pura_final": [
+    1.2131,
+    1.8565,
+    57.12
+  ],
+  "sigma_final": [
+    0.01322,
+    0.01344,
+    3.8028
+  ],
+  "estatisticas_ekf": {
+    "n_predicoes": 1290,
+    "n_correcoes": 11,
+    "n_dropouts": 0,
+    "n_outliers_rejeitados": 2,
+    "n_sequestros_recuperados": 1,
+    "n_saltos_odom_descartados": 0
+  },
+  "planejamento": {
+    "origem": "planejada",
+    "inicio": [
+      0.2616,
+      0.5923,
+      2.88
+    ],
+    "objetivo": [
+      1.95,
+      0.9
+    ],
+    "num_waypoints": 7,
+    "comprimento_m": 1.9203,
+    "colisao_cspace": {
+      "livre": true,
+      "segmentos_colisao": [],
+      "pontos_fora_mesa": 0,
+      "pontos_em_obstaculo": 0
+    },
+    "colisao_real": {
+      "livre": true,
+      "segmentos_colisao": [],
+      "pontos_fora_mesa": 0,
+      "pontos_em_obstaculo": 0
+    }
+  },
+  "waypoints": [
+    [
+      1.28,
+      0.66,
+      null
+    ],
+    [
+      1.3800000000000001,
+      0.76,
+      null
+    ],
+    [
+      1.3800000000000001,
+      0.86,
+      null
+    ],
+    [
+      1.4000000000000001,
+      0.9,
+      null
+    ],
+    [
+      1.4800000000000002,
+      0.98,
+      null
+    ],
+    [
+      1.86,
+      0.98,
+      null
+    ],
+    [
+      1.95,
+      0.9,
+      null
+    ]
+  ],
+  "resultado": {
+    "duracao_total_s": 1.363,
+    "waypoints_total": 7,
+    "waypoints_alcancados": 7,
+    "emergencia": null,
+    "detalhes_waypoints": [
+      {
+        "wp_idx": 1,
+        "alvo": [
+          1.28,
+          0.66,
+          null
+        ],
+        "alcancado": true,
+        "dist_final_m": 0.04184,
+        "tentativas": [
+          {
+            "tentativa": 1,
+            "chegou_ctrl": true,
+            "duracao_s": 0.18,
+            "evento_cam": "corr",
+            "d_mahal": 1.513,
+            "pose_ekf": [
+              1.1719,
+              0.5701,
+              -39.84
+            ],
+            "pose_cam": [
+              1.169,
+              0.5703,
+              -40.933
+            ],
+            "dist_alvo_m": 0.1406
+          },
+          {
+            "tentativa": 2,
+            "chegou_ctrl": true,
+            "duracao_s": 0.148,
+            "evento_cam": "sequestro_recuperado",
+            "d_mahal": 10.651,
+            "pose_ekf": [
+              0.9519,
+              0.6476,
+              18.38
+            ],
+            "pose_cam": [
+              0.9517,
+              0.6476,
+              18.3205
+            ],
+            "dist_alvo_m": 0.3283
+          },
+          {
+            "tentativa": 3,
+            "chegou_ctrl": true,
+            "duracao_s": 0.167,
+            "evento_cam": "corr",
+            "d_mahal": 1.034,
+            "pose_ekf": [
+              1.2391,
+              0.6511,
+              -43.39
+            ],
+            "pose_cam": [
+              1.2366,
+              0.6504,
+              -44.253
+            ],
+            "dist_alvo_m": 0.0418
+          }
+        ]
+      },
+      {
+        "wp_idx": 2,
+        "alvo": [
+          1.3800000000000001,
+          0.76,
+          null
+        ],
+        "alcancado": true,
+        "dist_final_m": 0.04917,
+        "tentativas": [
+          {
+            "tentativa": 1,
+            "chegou_ctrl": true,
+            "duracao_s": 0.144,
+            "evento_cam": "corr",
+            "d_mahal": 1.196,
+            "pose_ekf": [
+              1.3648,
+              0.7132,
+              33.0
+            ],
+            "pose_cam": [
+              1.3606,
+              0.7143,
+              31.6521
+            ],
+            "dist_alvo_m": 0.0492
+          }
+        ]
+      },
+      {
+        "wp_idx": 3,
+        "alvo": [
+          1.3800000000000001,
+          0.86,
+          null
+        ],
+        "alcancado": true,
+        "dist_final_m": 0.03039,
+        "tentativas": [
+          {
+            "tentativa": 1,
+            "chegou_ctrl": true,
+            "duracao_s": 0.116,
+            "evento_cam": "corr",
+            "d_mahal": 0.634,
+            "pose_ekf": [
+              1.3738,
+              0.8302,
+              88.63
+            ],
+            "pose_cam": [
+              1.3698,
+              0.8302,
+              87.9671
+            ],
+            "dist_alvo_m": 0.0304
+          }
+        ]
+      },
+      {
+        "wp_idx": 4,
+        "alvo": [
+          1.4000000000000001,
+          0.9,
+          null
+        ],
+        "alcancado": true,
+        "dist_final_m": 0.02593,
+        "tentativas": [
+          {
+            "tentativa": 1,
+            "chegou_ctrl": true,
+            "duracao_s": 0.048,
+            "evento_cam": "corr",
+            "d_mahal": 0.754,
+            "pose_ekf": [
+              1.3887,
+              0.8767,
+              68.43
+            ],
+            "pose_cam": [
+              1.3901,
+              0.8773,
+              67.1925
+            ],
+            "dist_alvo_m": 0.0259
+          }
+        ]
+      },
+      {
+        "wp_idx": 5,
+        "alvo": [
+          1.4800000000000002,
+          0.98,
+          null
+        ],
+        "alcancado": true,
+        "dist_final_m": 0.03281,
+        "tentativas": [
+          {
+            "tentativa": 1,
+            "chegou_ctrl": true,
+            "duracao_s": 0.111,
+            "evento_cam": "corr",
+            "d_mahal": 1.204,
+            "pose_ekf": [
+              1.4417,
+              0.9477,
+              26.8
+            ],
+            "pose_cam": [
+              1.437,
+              0.9416,
+              25.9975
+            ],
+            "dist_alvo_m": 0.0501
+          },
+          {
+            "tentativa": 2,
+            "chegou_ctrl": true,
+            "duracao_s": 0.024,
+            "evento_cam": "corr",
+            "d_mahal": 0.936,
+            "pose_ekf": [
+              1.4667,
+              0.95,
+              31.86
+            ],
+            "pose_cam": [
+              1.4716,
+              0.9435,
+              31.0093
+            ],
+            "dist_alvo_m": 0.0328
+          }
+        ]
+      },
+      {
+        "wp_idx": 6,
+        "alvo": [
+          1.86,
+          0.98,
+          null
+        ],
+        "alcancado": true,
+        "dist_final_m": 0.03771,
+        "tentativas": [
+          {
+            "tentativa": 1,
+            "chegou_ctrl": true,
+            "duracao_s": 0.189,
+            "evento_cam": "corr",
+            "d_mahal": 1.194,
+            "pose_ekf": [
+              1.7971,
+              0.9665,
+              -40.07
+            ],
+            "pose_cam": [
+              1.7922,
+              0.9656,
+              -40.5226
+            ],
+            "dist_alvo_m": 0.0644
+          },
+          {
+            "tentativa": 2,
+            "chegou_ctrl": true,
+            "duracao_s": 0.09,
+            "evento_cam": "corr",
+            "d_mahal": 0.929,
+            "pose_ekf": [
+              1.8224,
+              0.9767,
+              7.17
+            ],
+            "pose_cam": [
+              1.8165,
+              0.9818,
+              6.5535
+            ],
+            "dist_alvo_m": 0.0377
+          }
+        ]
+      },
+      {
+        "wp_idx": 7,
+        "alvo": [
+          1.95,
+          0.9,
+          null
+        ],
+        "alcancado": true,
+        "dist_final_m": 0.02729,
+        "tentativas": [
+          {
+            "tentativa": 1,
+            "chegou_ctrl": true,
+            "duracao_s": 0.144,
+            "evento_cam": "corr",
+            "d_mahal": 0.866,
+            "pose_ekf": [
+              1.9241,
+              0.9085,
+              -58.41
+            ],
+            "pose_cam": [
+              1.9225,
+              0.9076,
+              -59.1838
+            ],
+            "dist_alvo_m": 0.0273
+          }
+        ]
+      }
+    ]
+  },
+  "metricas_comparativas": {
+    "n_medicoes_validas": 11,
+    "rmse_pos_odo_cm": 63.854,
+    "rmse_pos_ekf_cm": 0.494,
+    "erro_medio_pos_odo_cm": 55.934,
+    "erro_medio_pos_ekf_cm": 0.42,
+    "erro_final_pos_odo_cm": 118.471,
+    "erro_final_pos_ekf_cm": 0.185,
+    "rmse_th_odo_deg": 83.187,
+    "rmse_th_ekf_deg": 0.867,
+    "erro_final_th_odo_deg": 116.304,
+    "erro_final_th_ekf_deg": 0.778
+  },
+  "arquivos": {
+    "csv": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_navegar_sequestro_30cm_passos.csv",
+    "json": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_navegar_sequestro_30cm_resumo.json",
+    "png_mapa": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_navegar_sequestro_30cm_mapa.png",
+    "png_erro_posicao": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_navegar_sequestro_30cm_erro_posicao.png",
+    "png_erro_orientacao": "/home/kake/Documents/roteiro2-sra/logs/testes_simulados/sim_navegar_sequestro_30cm_erro_orientacao.png"
+  }
+}

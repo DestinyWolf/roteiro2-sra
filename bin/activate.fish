@@ -33,11 +33,11 @@ end
 # Unset irrelevant variables.
 deactivate nondestructive
 
-set -gx VIRTUAL_ENV /home/kake/Documentos/scripts-octave-sra-unidade-2
+set -gx VIRTUAL_ENV /home/kake/Documents/roteiro2-sra
 
 set -gx _OLD_VIRTUAL_PATH $PATH
 set -gx PATH "$VIRTUAL_ENV/"bin $PATH
-set -gx VIRTUAL_ENV_PROMPT scripts-octave-sra-unidade-2
+set -gx VIRTUAL_ENV_PROMPT roteiro2-sra
 
 # Unset PYTHONHOME if set.
 if set -q PYTHONHOME
@@ -57,7 +57,7 @@ if test -z "$VIRTUAL_ENV_DISABLE_PROMPT"
         set -l old_status $status
 
         # Output the venv prompt; color taken from the blue of the Python logo.
-        printf "%s(%s)%s " (set_color 4B8BBE) scripts-octave-sra-unidade-2 (set_color normal)
+        printf "%s(%s)%s " (set_color 4B8BBE) roteiro2-sra (set_color normal)
 
         # Restore the return status of the previous command.
         echo "exit $old_status" | .
